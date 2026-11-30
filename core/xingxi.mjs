@@ -1803,7 +1803,7 @@ function buildOlderDiaryIndexLines(allDiaries, olderDiaries, { maxIndexChars = 8
 export function buildSessionStartupContext(
   root,
   {
-    maxCardChars = 5000,
+    maxCardChars = 8000,
     maxWikiCatalogChars = 2000,
     maxDiaryDays = 3,
     maxDiaryChars = 4000,

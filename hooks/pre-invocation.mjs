@@ -54,7 +54,7 @@ function computePersonaHash(persona) {
 function computeRulesHash(moodCfg, memPolicy, spCfg, promptOverrides = {}) {
   return createHash('sha1')
     .update(JSON.stringify([
-      'rules-v6',
+      'rules-v7',
       Boolean(moodCfg?.enabled),
       moodCfg?.judgeMode || 'hybrid',
       Boolean(moodCfg?.innerThoughtEnabled),
