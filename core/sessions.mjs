@@ -137,9 +137,9 @@ export function getLatestDesktopSpeechAt(root = getProjectRoot()) {
 }
 
 /**
- * Read-only query: deduplicated non-empty transcript file paths in registration order.
+ * Read-only query: deduplicated `{ conversationId, transcriptPath }` entries in registration order.
  */
-export function listSessionTranscriptPaths(root = getProjectRoot()) {
+export function listSessionTranscripts(root = getProjectRoot()) {
   const data = loadRegisteredSessions(root);
   const out = [];
   const seen = new Set();
@@ -147,7 +147,17 @@ export function listSessionTranscriptPaths(root = getProjectRoot()) {
     const tPath = String(s?.transcriptPath || '').trim();
     if (!tPath || seen.has(tPath)) continue;
     seen.add(tPath);
-    out.push(tPath);
+    out.push({
+      conversationId: String(s?.conversationId || '').trim(),
+      transcriptPath: tPath,
+    });
   }
   return out;
+}
+
+/**
+ * Read-only query: deduplicated non-empty transcript file paths in registration order.
+ */
+export function listSessionTranscriptPaths(root = getProjectRoot()) {
+  return listSessionTranscripts(root).map((x) => x.transcriptPath);
 }

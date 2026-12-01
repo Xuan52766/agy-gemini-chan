@@ -16,8 +16,9 @@ import { isInternalPickupSkipText, XINGXI_PICKUP_MARKER } from './markers.mjs';
 import { listCoreMemoryAnchors, listMemoriesCreatedOnDay } from './memory.mjs';
 import { listDayMoodTimeline } from './mood.mjs';
 import { resolvePrompt } from './prompts.mjs';
-import { listSessionTranscriptPaths } from './sessions.mjs';
+import { listSessionTranscripts } from './sessions.mjs';
 import {
+  canonicalSessionKey,
   clampNum,
   getDataPaths,
   localClockDisplay,
@@ -1384,8 +1385,14 @@ function isInternalTurnText(text) {
 /**
  * Slices verified `gemini_cat` conversation transcripts + Memory + Mood highlights
  * for a given date (`YYYY-MM-DD`) into `data/xingxi/原始對話/YYYY-MM-DD.txt` (matches DSH 切料 & 水位Ms).
+ *
+ * Also inspects cross-session spread and Antigravity `CHECKPOINT` compaction records so
+ * same-day, same-window, non-compacted pickups can skip redundantly pasting 5,000 duplicate chars.
  */
-export function prepareXingxiPickupMaterial(root, { date = localDayKey(), now = Date.now(), minTs = 0, maxTs = 0 } = {}) {
+export function prepareXingxiPickupMaterial(
+  root,
+  { date = localDayKey(), now = Date.now(), minTs = 0, maxTs = 0, targetConvId = '' } = {},
+) {
   const { rawDir, ledgerPath } = ensureXingxiArchive(root);
   mkdirSync(rawDir, { recursive: true });
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(date).trim()) ? String(date).trim() : localDayKey(now);
@@ -1394,21 +1401,37 @@ export function prepareXingxiPickupMaterial(root, { date = localDayKey(), now = 
   const watermark = hasExplicitMin ? Number(minTs) : Number(ledger['水位Ms'] || 0);
   const watermarkDay = watermark > 0 ? localDayKey(watermark) : '';
   const cutoffTs = Number(maxTs) > 0 ? Number(maxTs) : Number(now) || 0;
+  const targetKey = canonicalSessionKey(targetConvId);
 
-  const transcriptPaths = listSessionTranscriptPaths(root);
+  const sessionEntries = listSessionTranscripts(root);
   const collectedTurns = [];
   const seenTurnKeys = new Set();
   let maxSeenTs = 0;
+  let targetTranscriptFound = false;
+  let hasOtherSessions = false;
+  const targetCheckpointTs = [];
 
-  for (const tPath of transcriptPaths) {
+  for (const { conversationId, transcriptPath: tPath } of sessionEntries) {
     if (!tPath || !existsSync(tPath)) continue;
     const raw = readTextSafe(tPath, '');
     if (!raw) continue;
+    const isTargetSession = Boolean(targetKey && canonicalSessionKey(conversationId) === targetKey);
+    if (isTargetSession) targetTranscriptFound = true;
+
     for (const row of raw.split(/\r?\n/)) {
       if (!row.trim()) continue;
       let step;
       try { step = JSON.parse(row); } catch { continue; }
       const type = step?.type;
+
+      if (type === 'CHECKPOINT') {
+        if (isTargetSession) {
+          const cpTs = step.created_at ? Date.parse(step.created_at) : 0;
+          if (Number.isFinite(cpTs) && cpTs > 0) targetCheckpointTs.push(cpTs);
+        }
+        continue;
+      }
+
       if (type !== 'USER_INPUT' && type !== 'PLANNER_RESPONSE') continue;
       const rawContent = typeof step.content === 'string' ? step.content.trim() : '';
       if (!rawContent) continue;
@@ -1427,6 +1450,10 @@ export function prepareXingxiPickupMaterial(root, { date = localDayKey(), now = 
         if (ts > maxSeenTs) maxSeenTs = ts;
       }
 
+      if (targetKey && !isTargetSession) {
+        hasOtherSessions = true;
+      }
+
       const clock = Number.isFinite(ts) && ts > 0 ? localClockDisplay(ts) : day;
       const speaker = type === 'USER_INPUT' ? '主人' : 'Gemini-chan';
       const dedupKey = `${speaker}|${clock}|${content.slice(0, 160)}`;
@@ -1439,22 +1466,29 @@ export function prepareXingxiPickupMaterial(root, { date = localDayKey(), now = 
   collectedTurns.sort((a, b) => a.ts - b.ts);
   const linesOut = collectedTurns.map((t) => `[${t.clock}] ${t.speaker}：${t.content}`);
   const turnCount = collectedTurns.length;
+  const firstTurnTs = collectedTurns.find((t) => t.ts > 0)?.ts || 0;
 
   // Also include same-day Memory & Mood timeline highlights via read-only module contracts
+  const highlightLines = [];
   const dayMems = listMemoriesCreatedOnDay(root, day, { limit: 12 });
   if (dayMems.length) {
-    linesOut.push('', '【今日新增的記憶要點】');
+    highlightLines.push('【今日新增的記憶要點】');
     for (const m of dayMems) {
-      linesOut.push(`- ${m.text}${m.factKey ? `（鍵：${m.factKey}）` : ''}`);
+      highlightLines.push(`- ${m.text}${m.factKey ? `（鍵：${m.factKey}）` : ''}`);
     }
   }
 
   const dayMoods = listDayMoodTimeline(root, day, { limit: 10 });
   if (dayMoods.length) {
-    linesOut.push('', '【今日心情波動紀錄】');
+    if (highlightLines.length) highlightLines.push('');
+    highlightLines.push('【今日心情波動紀錄】');
     for (const e of dayMoods) {
-      linesOut.push(`- [${localClockDisplay(e.at)}] 心情=${e.mood}：${e.reason}`);
+      highlightLines.push(`- [${localClockDisplay(e.at)}] 心情=${e.mood}：${e.reason}`);
     }
+  }
+
+  if (highlightLines.length) {
+    linesOut.push('', ...highlightLines);
   }
 
   const rawFilePath = join(rawDir, `${day}.txt`);
@@ -1463,13 +1497,28 @@ export function prepareXingxiPickupMaterial(root, { date = localDayKey(), now = 
     appended = appendMaterialBlock(rawFilePath, `# ${day} 對話原始料`, linesOut);
   }
 
-  const previewText = linesOut.join('\n').slice(0, 5000);
+  const fullText = linesOut.join('\n');
+  const totalChars = fullText.length;
+  const previewText = fullText.slice(0, 5000);
+  const previewTruncated = totalChars > previewText.length;
+  const highlightsText = highlightLines.join('\n').slice(0, 2000);
   const existingChars = existsSync(rawFilePath) ? readTextSafe(rawFilePath, '').length : 0;
+
+  const isDifferentDay = day !== localDayKey(now);
+  const hasCompaction = Boolean(firstTurnTs > 0 && targetCheckpointTs.some((cpTs) => cpTs > firstTurnTs));
+  const previewReasons = [];
+  if (isDifferentDay) previewReasons.push('跨日補跑');
+  if (hasOtherSessions) previewReasons.push('今日曾跨多個對話視窗');
+  if (hasCompaction) previewReasons.push('今日曾發生上下文壓縮');
+  const canOmitRawPreview = Boolean(
+    targetKey && targetTranscriptFound && !isDifferentDay && !hasOtherSessions && !hasCompaction,
+  );
 
   return {
     ok: true,
     date: day,
     turnCount,
+    totalChars,
     hasContent: linesOut.length > 0 || existingChars > 0,
     hasNewDelta: linesOut.length > 0,
     appended,
@@ -1477,6 +1526,13 @@ export function prepareXingxiPickupMaterial(root, { date = localDayKey(), now = 
     filePath: rawFilePath,
     existingChars,
     previewText,
+    previewTruncated,
+    highlightsText,
+    hasOtherSessions,
+    hasCompaction,
+    isDifferentDay,
+    canOmitRawPreview,
+    previewReasons,
   };
 }
 
@@ -1516,9 +1572,31 @@ export function buildXingxiPickupPrompt(root, { date, scheduleMode = 'both', mat
   }
 
   if (material?.hasContent) {
-    parts.push(`- 原始對話料已切好存於：\`${material.filePath}\`（本次新切片 ${material.turnCount} 段）`);
-    if (material.previewText) {
-      parts.push('', '以下是為你準備好的今日素材摘要：', '```text', material.previewText, '```');
+    const totalChars = Number(material.totalChars || material.previewText?.length || 0);
+    if (material.canOmitRawPreview === true) {
+      parts.push(
+        `- 原始對話料已完整存檔於：\`${material.filePath}\`（本次新切片 ${material.turnCount} 段，共 ${totalChars} 字）`,
+        '（今日對話全部在本視窗內且未發生上下文壓縮，**直接依本視窗記憶歸檔即可，無需重複讀檔**；僅在覺得記憶有缺口、時間線對不上或想核對精準原話時，再用 `read_file` 查閱上述原始對話檔。）',
+      );
+      if (material.highlightsText) {
+        parts.push('', '以下是今日的記憶與心情波動摘要：', '```text', material.highlightsText, '```');
+      }
+    } else {
+      const reasonTag = Array.isArray(material.previewReasons) && material.previewReasons.length
+        ? `｜已附摘要原因：${material.previewReasons.join('、')}`
+        : '';
+      parts.push(`- 原始對話料已切好存於：\`${material.filePath}\`（本次新切片 ${material.turnCount} 段，共 ${totalChars} 字${reasonTag}）`);
+      if (material.previewText) {
+        parts.push('', '以下是為你準備好的今日素材摘要：', '```text', material.previewText, '```');
+      }
+      if (material.previewTruncated) {
+        const remain = Math.max(0, totalChars - (material.previewText?.length || 0));
+        parts.push(
+          `⚠️ 注意：今日新素材共 ${totalChars} 字，上方僅顯示前 ${material.previewText.length} 字（尚餘 ${remain} 字未顯示）；請先用 \`read_file\` 補讀 \`${material.filePath}\` 後半段再寫日記與更新認識，避免漏掉中後段細節。`,
+        );
+      } else {
+        parts.push('（若覺得摘要與記憶對不上或想確認更早片段，可隨時用 `read_file` 檢視上述原始對話檔。）');
+      }
     }
   } else {
     parts.push('', '（目前找不到落盤的歷史紀錄檔案或今日尚無新對話紀錄；請回顧你在本對話看過的近期互動來整理，如果真的沒什麼新內容可寫，就不用硬湊，簡短說一聲即可。）');
@@ -1638,7 +1716,7 @@ export async function executeXingxiPickup({
     }
   }
 
-  const material = prepareXingxiPickupMaterial(root, { date: targetDateStr, now: nowMs });
+  const material = prepareXingxiPickupMaterial(root, { date: targetDateStr, now: nowMs, targetConvId });
   const existingDiary = readExistingDiarySnippet(root, targetDateStr, 200);
   const nothingNewToArchive = !material.hasContent || (!material.hasNewDelta && Boolean(existingDiary));
   if (trigger === 'scheduled' && !force && nothingNewToArchive) {

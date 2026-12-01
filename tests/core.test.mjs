@@ -393,7 +393,12 @@ test('xingxi 8-chapter card, dedupe, Ch2 shrink protection, diary, scheduled pic
     assert.equal(onTime.action, 'dispatched');
     assert.equal(sent.length, 1);
     assert.match(sent[0].prompt, /\[XINGXI_AUTO_PICKUP\]/);
-    assert.match(sent[0].prompt, /熱可可/);
+    // Same-day, same-session, non-compacted pickup skips redundant raw dialogue paste while preserving raw file & read_file fallback
+    assert.equal(onTime.material.canOmitRawPreview, true);
+    assert.match(sent[0].prompt, /直接依本視窗記憶歸檔即可，無需重複讀檔/);
+    assert.match(sent[0].prompt, /read_file/);
+    assert.doesNotMatch(sent[0].prompt, /熱可可/);
+    assert.match(readFileSync(onTime.material.filePath, 'utf-8'), /熱可可/);
     assert.match(sent[0].prompt, /性格與說話演進/);
     const diaryOnlyPrompt = buildXingxiPickupPrompt(root, { date: dayDate, scheduleMode: 'diary_only', material: mat });
     assert.doesNotMatch(diaryOnlyPrompt, /性格與說話演進/);
@@ -510,9 +515,68 @@ test('xingxi diary strips duplicate date headings, advances same-day watermark, 
     assert.equal(sent.length, 1);
     assert.match(sent[0], /已經寫好前半段內容/);
     assert.match(sent[0], /中午吃了番茄義大利麵/);
-    assert.match(sent[0], /晚上系統更新跑了好久/);
-    assert.doesNotMatch(sent[0], /中午下雨點外送/);
+    // Same-session non-compacted pickup omits redundant paste, while disk raw file strictly contains only post-watermark turns
+    assert.equal(nightPickup.material.canOmitRawPreview, true);
+    assert.match(readFileSync(nightPickup.material.filePath, 'utf-8'), /晚上系統更新跑了好久/);
+    assert.doesNotMatch(readFileSync(nightPickup.material.filePath, 'utf-8'), /中午下雨點外送/);
     assert.match(sent[0], /參數為 `entry` 與 `date: "2026-11-24"`/);
+
+    // Compaction (CHECKPOINT after first turn) + >5000 chars forces preview with explicit reason & truncation read_file warning
+    const compactDay = '2026-11-25';
+    const compactTranscript = join(paths.runtimeDir, 'conv-compact.jsonl');
+    const longFiller = '今天討論了很長一段專案細節與生活心得。'.repeat(180);
+    writeFileSync(compactTranscript, [
+      JSON.stringify({ type: 'USER_INPUT', content: `早上開聊：${longFiller.slice(0, 1100)}`, created_at: `${compactDay}T09:00:00` }),
+      JSON.stringify({ type: 'PLANNER_RESPONSE', content: `早上回覆A：${longFiller.slice(0, 1100)}`, created_at: `${compactDay}T09:05:00` }),
+      JSON.stringify({ type: 'USER_INPUT', content: `中午開聊：${longFiller.slice(0, 1100)}`, created_at: `${compactDay}T12:00:00` }),
+      JSON.stringify({ type: 'PLANNER_RESPONSE', content: `中午回覆B：${longFiller.slice(0, 1100)}`, created_at: `${compactDay}T12:05:00` }),
+      JSON.stringify({ type: 'USER_INPUT', content: `下午開聊：${longFiller.slice(0, 1100)}`, created_at: `${compactDay}T15:00:00` }),
+      JSON.stringify({ type: 'CHECKPOINT', source: 'SYSTEM', content: '# Resuming from a compaction', created_at: `${compactDay}T16:00:00` }),
+      JSON.stringify({ type: 'USER_INPUT', content: '晚上壓縮後的對話段落', created_at: `${compactDay}T20:00:00` }),
+    ].join('\n'), 'utf-8');
+    writeFileSync(join(paths.runtimeDir, 'sessions.json'), JSON.stringify({
+      sessions: [{ conversationId: 'conv-compact', transcriptPath: compactTranscript }],
+    }), 'utf-8');
+    const compactMat = prepareXingxiPickupMaterial(root, {
+      date: compactDay,
+      now: new Date(`${compactDay}T23:30:00`).getTime(),
+      targetConvId: 'conv-compact',
+    });
+    assert.equal(compactMat.hasCompaction, true);
+    assert.equal(compactMat.canOmitRawPreview, false);
+    assert.equal(compactMat.previewTruncated, true);
+    const compactPrompt = buildXingxiPickupPrompt(root, { date: compactDay, scheduleMode: 'both', material: compactMat });
+    assert.match(compactPrompt, /今日曾發生上下文壓縮/);
+    assert.match(compactPrompt, /尚餘 \d+ 字未顯示/);
+    assert.match(compactPrompt, /補讀/);
+
+    // Cross-session turns force preview with explicit cross-session reason
+    const crossDay = '2026-11-26';
+    const sessA = join(paths.runtimeDir, 'conv-a.jsonl');
+    const sessB = join(paths.runtimeDir, 'conv-b.jsonl');
+    writeFileSync(sessA, JSON.stringify({ type: 'USER_INPUT', content: '上午在視窗A聊的重點', created_at: `${crossDay}T10:00:00` }) + '\n', 'utf-8');
+    writeFileSync(sessB, JSON.stringify({ type: 'USER_INPUT', content: '晚上換到視窗B聊天', created_at: `${crossDay}T21:00:00` }) + '\n', 'utf-8');
+    writeFileSync(join(paths.runtimeDir, 'sessions.json'), JSON.stringify({
+      sessions: [
+        { conversationId: 'conv-a', transcriptPath: sessA },
+        { conversationId: 'conv-b', transcriptPath: sessB },
+      ],
+    }), 'utf-8');
+    const crossMat = prepareXingxiPickupMaterial(root, {
+      date: crossDay,
+      now: new Date(`${crossDay}T23:30:00`).getTime(),
+      targetConvId: 'conv-b',
+    });
+    assert.equal(crossMat.hasOtherSessions, true);
+    assert.equal(crossMat.canOmitRawPreview, false);
+    const crossPrompt = buildXingxiPickupPrompt(root, { date: crossDay, scheduleMode: 'both', material: crossMat });
+    assert.match(crossPrompt, /今日曾跨多個對話視窗/);
+    assert.match(crossPrompt, /上午在視窗A聊的重點/);
+
+    // Restore original session fixture for remaining checks below
+    writeFileSync(join(paths.runtimeDir, 'sessions.json'), JSON.stringify({
+      sessions: [{ conversationId: 'conv-inc', transcriptPath: transcript }],
+    }), 'utf-8');
 
     // Subsequent scheduled pickup with no new delta after diary already exists skips cleanly
     saveXingxiConfig({ lastScheduledDate: '' }, root);
