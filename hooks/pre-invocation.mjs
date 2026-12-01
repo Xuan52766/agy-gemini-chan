@@ -20,6 +20,7 @@ import { loadPromptOverrides, resolvePrompt } from '../core/prompts.mjs';
 import {
   buildInChatSpeakUpRule,
   buildProactivePlanCue,
+  buildStartupSpeakUpStateSummary,
   loadSpeakUpConfig,
   noteUserSpokeForSpeakUp,
 } from '../core/speak-up.mjs';
@@ -158,14 +159,19 @@ function main() {
     ROOT,
   );
 
+  const KEEP_SLEEPING_RE = /^(?:(?:晚安|安安|好夢|你?快睡吧?|先?去睡吧?|繼續睡吧?|回去睡吧?|好好休息吧?|好好睡吧?|乖乖睡吧?|睡吧|睡覺吧?|不要醒|別醒|別起床|不用起來|再睡一下|晚安喵)[，,、！!~～.。…\s]*)+$/i;
+  const isKeepSleepingInput = KEEP_SLEEPING_RE.test(cleanHumanInput.trim());
+
   if (!isMidTurnContinuation && isUserTurn) {
-    noteUserSpokeForSpeakUp(ROOT, Date.now());
+    noteUserSpokeForSpeakUp(ROOT, Date.now(), {
+      isNewSession: needsStartupInject,
+      keepSleeping: isKeepSleepingInput,
+    });
   }
 
-  const KEEP_SLEEPING_RE = /^(?:(?:晚安|安安|好夢|你?快睡吧?|先?去睡吧?|繼續睡吧?|回去睡吧?|好好休息吧?|好好睡吧?|乖乖睡吧?|睡吧|睡覺吧?|不要醒|別醒|別起床|不用起來|再睡一下|晚安喵)[，,、！!~～.。…\s]*)+$/i;
   let nestState = loadNestState(ROOT);
   let wokeByChat = false;
-  if (!isMidTurnContinuation && isUserTurn && nestState.sleeping && !KEEP_SLEEPING_RE.test(cleanHumanInput.trim())) {
+  if (!isMidTurnContinuation && isUserTurn && nestState.sleeping && !isKeepSleepingInput) {
     const woke = wakeFromSleep(ROOT, {
       reason: 'user-chat',
       label: '聽到你的聲音揉揉眼醒來，正準備回你話…',
@@ -266,6 +272,8 @@ function main() {
     if (wikiRule) sections.push(wikiRule);
     const spRule = buildInChatSpeakUpRule(ROOT);
     if (spRule) sections.push(spRule);
+    const spStatus = buildStartupSpeakUpStateSummary(ROOT, Date.now());
+    if (spStatus) sections.push(spStatus);
     const nest = getNestSnapshot(ROOT, moodSnap.mood, Date.now(), moodSnap.dims);
     sections.push(
       resolvePrompt(
@@ -293,6 +301,8 @@ function main() {
     if (wikiRule) sections.push(wikiRule);
     const spRule = buildInChatSpeakUpRule(ROOT);
     if (spRule) sections.push(spRule);
+    const spStatus = buildStartupSpeakUpStateSummary(ROOT, Date.now());
+    if (spStatus) sections.push(spStatus);
   }
 
   // 7. Situational autonomous-scheduling / self-restraint cue on transitional user turns

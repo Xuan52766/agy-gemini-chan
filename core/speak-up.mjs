@@ -417,14 +417,29 @@ export function resetSpeakUpUnanswered(root, now = Date.now()) {
   return saveSpeakUpState(state, root);
 }
 
-export function noteUserSpokeForSpeakUp(root, now = Date.now()) {
+export function noteUserSpokeForSpeakUp(
+  root,
+  now = Date.now(),
+  { isNewSession = false, keepSleeping = false } = {},
+) {
   const raw = readJsonSafe(runtimePath(root), null);
   if (!raw || typeof raw !== 'object') return null;
   const curUnanswered = Math.max(0, Math.round(Number(raw.unansweredCount) || 0));
-  if (curUnanswered <= 0) return null;
+  const curSilentUntil = Math.max(0, Number(raw.silentUntil) || 0);
+  const shouldClearStaleSilence = Boolean(isNewSession && !keepSleeping && curSilentUntil > now);
+  if (curUnanswered <= 0 && !shouldClearStaleSilence) return null;
   const state = loadSpeakUpState(root);
-  state.unansweredCount = 0;
-  appendSpeakLog(state, '使用者已開口回覆，已自動重設未回連發計數', now);
+  if (curUnanswered > 0) {
+    state.unansweredCount = 0;
+    appendSpeakLog(state, '使用者已開口回覆，已自動重設未回連發計數', now);
+  }
+  if (shouldClearStaleSilence) {
+    const prevClock = localClockDisplay(state.silentUntil);
+    const prevReason = state.silentReason ? `：${state.silentReason}` : '';
+    state.silentUntil = 0;
+    state.silentReason = '';
+    appendSpeakLog(state, `新對話中對方已主動開口，已自動解除先前遺留的自主勿擾（原至 ${prevClock}${prevReason}）`, now);
+  }
   return saveSpeakUpState(state, root);
 }
 
@@ -573,6 +588,35 @@ export function buildInChatSpeakUpRule(root) {
   return renderPromptTemplate(template, {
     activeGapMin: cfg.respectActiveChatGapMin,
   });
+}
+
+/**
+ * Concise startup status line for active silence window & upcoming plans so a brand-new
+ * conversation never loses track of schedules/silence set in a previous window.
+ * Returns `''` when neither silence nor upcoming plans exist (0 Token overhead).
+ */
+export function buildStartupSpeakUpStateSummary(root, nowMs = Date.now()) {
+  const cfg = loadSpeakUpConfig(root);
+  if (!cfg.enabled) return '';
+  const state = loadSpeakUpState(root);
+  const parts = [];
+  if (state.silentUntil > nowMs) {
+    parts.push(
+      `目前處於自主勿擾至 ${localClockDisplay(state.silentUntil)}${state.silentReason ? `（${state.silentReason}）` : ''}；若對方已回來聊天請呼叫 \`speak_up_plan({ action: "clear_silence" })\` 解除`,
+    );
+  }
+  const upcoming = (state.plans || [])
+    .filter((p) => p && Number(p.triggerAt) > nowMs)
+    .sort((a, b) => a.triggerAt - b.triggerAt)
+    .slice(0, 3);
+  if (upcoming.length) {
+    const list = upcoming
+      .map((p) => `${localClockDisplay(p.triggerAt)}【${p.kind === 'reminder' ? '提醒' : '自主'}】${p.label || '排程'}`)
+      .join('；');
+    parts.push(`待觸發排程：${list}`);
+  }
+  if (!parts.length) return '';
+  return `【搭話排程現況】${parts.join('｜')}`;
 }
 
 export function isPeakHour(date = new Date(), cfgOrTz = '') {
@@ -917,6 +961,12 @@ export function mutateSpeakUpPlan(
           args.silenceReason || (built.plan.label ? `等待「${built.plan.label}」前不打擾` : '等待提醒前不打擾'),
         ).trim().slice(0, 160);
         state.plans = state.plans.filter((p) => p.kind === 'reminder' || p.triggerAt >= state.silentUntil);
+      } else if (built.plan.kind === 'autonomous' && state.silentUntil > now && built.plan.triggerAt < state.silentUntil) {
+        // Scheduling an earlier autonomous plan conflicts with a stale silence window -> auto-clear silence so it actually fires
+        const prevClock = localClockDisplay(state.silentUntil);
+        state.silentUntil = 0;
+        state.silentReason = '';
+        appendSpeakLog(state, `新預約了較早的自主搭話（${localClockDisplay(built.plan.triggerAt)}），已自動解除原至 ${prevClock} 的自主勿擾`, now);
       }
       appendSpeakLog(
         state,

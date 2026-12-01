@@ -32,6 +32,7 @@ import { mutatePersona, resolvePersona, getPersonaSnapshot, NEUTRAL_STARTER_ID }
 import {
   buildInChatSpeakUpRule,
   buildProactivePlanCue,
+  buildStartupSpeakUpStateSummary,
   calcHitLine,
   executeSpeakUpRoll,
   executeSpeakUpTick,
@@ -1242,6 +1243,43 @@ test('smart speak-up restraint: active-chat dice block, silence window, reminder
     const cue = buildProactivePlanCue(root, '我先去忙一下等下回來');
     assert.match(cue, /貓窩排程小提示/);
     assert.match(cue, /高主動排程開啟中/);
+
+    // 5. Cross-session silence guard: startup summary exposes active silence/plans;
+    //    opening a new session with non-goodnight chat auto-clears stale silence while keeping reminders;
+    //    scheduling an earlier autonomous plan also auto-clears conflicting silence
+    const tSilenceSet = new Date('2026-11-21T22:40:00').getTime();
+    mutateSpeakUpPlan('schedule', {
+      kind: 'reminder',
+      at: '2026-11-22T07:15:00',
+      label: '明早重要提醒',
+      thought: '記得寄信',
+      silenceUntilTrigger: true,
+    }, root, { now: tSilenceSet });
+    const tNewWin = new Date('2026-11-22T00:30:00').getTime();
+    const startupSummary = buildStartupSpeakUpStateSummary(root, tNewWin);
+    assert.match(startupSummary, /自主勿擾至/);
+    assert.match(startupSummary, /明早重要提醒/);
+
+    // Pure goodnight in new session preserves silence
+    noteUserSpokeForSpeakUp(root, tNewWin, { isNewSession: true, keepSleeping: true });
+    assert.ok(loadSpeakUpState(root).silentUntil > tNewWin);
+
+    // Genuine chat in new session auto-clears stale silence while preserving explicit reminder
+    noteUserSpokeForSpeakUp(root, tNewWin + 1000, { isNewSession: true, keepSleeping: false });
+    const afterNewChat = loadSpeakUpState(root);
+    assert.equal(afterNewChat.silentUntil, 0);
+    assert.ok(afterNewChat.plans.some((p) => p.kind === 'reminder' && p.label === '明早重要提醒'));
+
+    // Scheduling an earlier autonomous plan while silenced auto-clears the conflicting silence
+    mutateSpeakUpPlan('silence', { at: '2026-11-22T07:15:00', reason: '測試勿擾' }, root, { now: tNewWin + 2000 });
+    assert.ok(loadSpeakUpState(root).silentUntil > tNewWin + 2000);
+    mutateSpeakUpPlan('schedule', {
+      kind: 'autonomous',
+      delayMinutes: 20,
+      label: '半小時後確認洗澡',
+      thought: '洗完沒',
+    }, root, { now: tNewWin + 3000 });
+    assert.equal(loadSpeakUpState(root).silentUntil, 0);
 
     saveSpeakUpConfig({ scheduleTendency: 'low' }, root);
     const snapLow = getSpeakUpSnapshot(root);
