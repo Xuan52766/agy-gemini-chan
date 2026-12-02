@@ -5,6 +5,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createBackupArchive } from '../core/backup.mjs';
 import {
   CAT_NEST_EVENT_MARKER,
   getFullStateSnapshot,
@@ -776,5 +777,19 @@ export function registerSidecarRoutes(
     }
     const snap = getFullStateSnapshot({ root, sessionId });
     return { ok: true, prompts: snap.prompts, snapshot: snap };
+  }, 'POST');
+
+  // Full redacted companion data backup export (shares `core/backup.mjs` with `scripts/backup.mjs`)
+  router.api('/api/backup/export', (data = {}) => {
+    try {
+      const res = createBackupArchive(root, {
+        redactSecrets: true,
+        writeToDisk: true,
+        includeBase64: data?.includeBase64 !== false,
+      });
+      return res;
+    } catch (err) {
+      return { ok: false, error: err?.message || '建立備份封存檔失敗' };
+    }
   }, 'POST');
 }

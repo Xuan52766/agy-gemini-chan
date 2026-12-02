@@ -1337,6 +1337,19 @@
         <div class="panel-section">
           <div class="sec-head">
             <h2>
+              <button type="button" class="title-hint" interestfor="tip-backup-export" popovertarget="tip-backup-export" popovertargetaction="show">資料備份與匯出</button>
+            </h2>
+            <div id="tip-backup-export" class="hint-popover" popover="hint">一鍵打包所有記憶、星汐（記憶卡／日記／認識頁／原始對話）、心情、貓窩、人設、自訂提示詞與排程為標準 .zip；自動排除 .venv 與舊快照，並替 Telegram Bot Token 去敏，可直接安全上傳雲端。</div>
+            <div class="btn-group-compact">
+              <button id="btn-backup-export" type="button" class="btn-primary btn-mini">匯出完整備份 (.zip)</button>
+            </div>
+          </div>
+          <p id="backup-export-status" class="muted-meta" role="status">同步存至專案外備份夾並下載去敏 .zip（自動移除 Bot Token）</p>
+        </div>
+
+        <div class="panel-section">
+          <div class="sec-head">
+            <h2>
               <button type="button" class="title-hint" interestfor="tip-prompts-main" popovertarget="tip-prompts-main" popovertargetaction="show">全時機注入提示詞</button>
             </h2>
             <div id="tip-prompts-main" class="hint-popover" popover="hint">集中管理開新對話、每輪觸發、貓窩互動、主動搭話、星汐拾星與 Telegram 的所有系統注入文案。控制用前綴標記由程式自動保護，怎麼改都不會破壞路由。</div>

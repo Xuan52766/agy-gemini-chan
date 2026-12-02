@@ -4582,6 +4582,39 @@
     }
   });
 
+  $('btn-backup-export')?.addEventListener('click', () => withBusy($('btn-backup-export'), async () => {
+    const statusEl = $('backup-export-status');
+    const res = await apiFetch('/api/backup/export', {
+      method: 'POST',
+      body: JSON.stringify({ includeBase64: true }),
+    });
+    if (!res?.ok) {
+      const errText = res?.error || '匯出失敗';
+      if (statusEl) statusEl.textContent = `匯出失敗：${errText}`;
+      showToast(`備份匯出失敗：${errText}`, 'err', 3200);
+      return;
+    }
+    if (res.zipBase64) {
+      const bin = atob(res.zipBase64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const blob = new Blob([bytes], { type: 'application/zip' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = res.zipName || 'gemini_cat_backup.zip';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+    const sizeLabel = res.zipBytes >= 1024 * 1024
+      ? `${(res.zipBytes / (1024 * 1024)).toFixed(2)} MB`
+      : `${Math.max(1, Math.round((res.zipBytes || 0) / 1024))} KB`;
+    if (statusEl) {
+      statusEl.textContent = `已匯出 ${res.fileCount || 0} 份檔案（${sizeLabel}，已去敏）→ ${res.zipPath || res.zipName}`;
+    }
+    showToast(`完整備份已匯出（${res.fileCount || 0} 份 · ${sizeLabel}）`, 'ok', 2800);
+  }));
+
   $('btn-prompts-reset-all')?.addEventListener('click', () => {
     const btn = $('btn-prompts-reset-all');
     confirmBtnAction(btn, 'prompts-reset-all', '#btn-prompts-reset-all', async () => {

@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 
+import { createBackupArchive } from '../core/backup.mjs';
 import { getFullStateSnapshot } from '../core/bridge.mjs';
 import { rememberMemory } from '../core/memory.mjs';
 import { applyMoodDelta, getMoodSnapshot, saveMoodConfig } from '../core/mood.mjs';
@@ -1877,5 +1878,117 @@ test('Telegram regression suite: stale transcript handoff resets unansweredCount
     if (prevDataDir === undefined) delete process.env.GEMINI_CAT_DATA_DIR;
     else process.env.GEMINI_CAT_DATA_DIR = prevDataDir;
     rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('core/backup.mjs + POST /api/backup/export produce valid redacted UTF-8 ZIP and top-of-Prompts export UI', async () => {
+  const { inflateRawSync } = await import('node:zlib');
+  const tempBase = mkdtempSync(join(tmpdir(), 'gemini-cat-backup-test-'));
+  const root = join(tempBase, 'project');
+  const outDir = join(tempBase, 'out');
+  mkdirSync(join(root, 'data', 'xingxi', '日記'), { recursive: true });
+  mkdirSync(join(root, 'data', 'xingxi', '認識', '.history'), { recursive: true });
+  mkdirSync(join(root, 'data', 'xingxi', '_備份'), { recursive: true });
+  mkdirSync(join(root, 'data', 'telegram'), { recursive: true });
+  mkdirSync(join(root, 'data', 'dict'), { recursive: true });
+  mkdirSync(join(root, 'data', 'youtube-duty', '.venv'), { recursive: true });
+  mkdirSync(join(root, 'data', 'runtime'), { recursive: true });
+
+  try {
+    writeFileSync(join(root, 'data', 'xingxi', '記憶卡.md'), '# 記憶卡\n測試內容\n', 'utf-8');
+    writeFileSync(join(root, 'data', 'xingxi', '記憶卡.md.bak-2026-12-01T00-00-00Z'), 'old backup', 'utf-8');
+    writeFileSync(join(root, 'data', 'xingxi', '_備份', 'old.txt'), 'skip me', 'utf-8');
+    writeFileSync(join(root, 'data', 'xingxi', '日記', '2026-12-02.md'), '# 日記\n今天很開心\n', 'utf-8');
+    writeFileSync(join(root, 'data', 'xingxi', '認識', '咖啡.md'), '手沖咖啡筆記\n', 'utf-8');
+    writeFileSync(join(root, 'data', 'xingxi', '認識', '.history', '咖啡-2026-12-02.md'), '初版\n', 'utf-8');
+    writeFileSync(join(root, 'data', 'telegram', 'config.json'), JSON.stringify({ enabled: true, botToken: '999999:SUPER_SECRET_TOKEN', allowedChatId: '42' }), 'utf-8');
+    writeFileSync(join(root, 'data', 'dict', 'words.txt'), 'tracked dict', 'utf-8');
+    writeFileSync(join(root, 'data', 'youtube-duty', 'sessions.json'), '{"ok":true}', 'utf-8');
+    writeFileSync(join(root, 'data', 'youtube-duty', '.venv', 'python.exe'), 'FAKEBIN', 'utf-8');
+    writeFileSync(join(root, 'data', 'runtime', 'sessions.json'), '{"sessions":[]}', 'utf-8');
+    writeFileSync(join(root, 'data', 'runtime', 'hooks.log'), 'noisy log', 'utf-8');
+    writeFileSync(join(root, 'data', 'runtime', 'sessions.json.lock'), 'lock', 'utf-8');
+
+    const res = createBackupArchive(root, { outDir, redactSecrets: true, writeToDisk: true, includeBase64: true });
+    assert.equal(res.ok, true);
+    assert.equal(existsSync(res.zipPath), true);
+    assert.equal(existsSync(res.manifestPath), true);
+    assert.equal(res.stats.telegramRedacted, true);
+    assert.equal(res.stats.diaries, 1);
+    assert.equal(res.stats.wikiPages, 1);
+    assert.equal(res.stats.wikiHistory, 1);
+    assert.ok(res.zipBase64 && Buffer.from(res.zipBase64, 'base64').length === res.zipBytes);
+
+    // Parse PKZIP local entries & inflate to verify UTF-8 names, exclusions, and redacted token
+    const zipBuf = readFileSync(res.zipPath);
+    const extracted = new Map();
+    let pos = 0;
+    while (pos + 4 <= zipBuf.length && zipBuf.readUInt32LE(pos) === 0x04034b50) {
+      const flags = zipBuf.readUInt16LE(pos + 6);
+      assert.equal((flags & 0x0800) !== 0, true, 'ZIP entry must set UTF-8 flag bit 11');
+      const method = zipBuf.readUInt16LE(pos + 8);
+      const compSize = zipBuf.readUInt32LE(pos + 18);
+      const nameLen = zipBuf.readUInt16LE(pos + 26);
+      const extraLen = zipBuf.readUInt16LE(pos + 28);
+      const name = zipBuf.subarray(pos + 30, pos + 30 + nameLen).toString('utf8');
+      const payloadStart = pos + 30 + nameLen + extraLen;
+      const payload = zipBuf.subarray(payloadStart, payloadStart + compSize);
+      const content = method === 8 ? inflateRawSync(payload) : payload;
+      extracted.set(name, content.toString('utf8'));
+      pos = payloadStart + compSize;
+    }
+
+    assert.equal(extracted.has('BACKUP_MANIFEST.md'), true);
+    assert.equal(extracted.has('data/xingxi/記憶卡.md'), true);
+    assert.equal(extracted.has('data/xingxi/日記/2026-12-02.md'), true);
+    assert.equal(extracted.has('data/xingxi/認識/咖啡.md'), true);
+    assert.equal(extracted.has('data/xingxi/認識/.history/咖啡-2026-12-02.md'), true);
+    assert.equal(extracted.has('data/youtube-duty/sessions.json'), true);
+    assert.equal(extracted.has('data/runtime/sessions.json'), true);
+
+    // Exclusions strictly honored
+    for (const bad of [
+      'data/xingxi/記憶卡.md.bak-2026-12-01T00-00-00Z',
+      'data/xingxi/_備份/old.txt',
+      'data/dict/words.txt',
+      'data/youtube-duty/.venv/python.exe',
+      'data/runtime/hooks.log',
+      'data/runtime/sessions.json.lock',
+    ]) {
+      assert.equal(extracted.has(bad), false, `Backup ZIP must exclude ${bad}`);
+    }
+
+    // Telegram Bot Token strictly redacted
+    const tgCfgText = extracted.get('data/telegram/config.json') || '';
+    assert.doesNotMatch(tgCfgText, /SUPER_SECRET_TOKEN/);
+    assert.match(tgCfgText, /<REDACTED_BOT_TOKEN>/);
+
+    // Sidecar route POST /api/backup/export works & UI places export button near top of Prompts tab
+    const routes = {};
+    class FakeResponse {
+      constructor(body, status = 200) { this.body = body; this.status = status; }
+    }
+    registerSidecarRoutes(
+      {
+        page() {},
+        api(path, fn, method = 'POST') { routes[`${method.toUpperCase()} ${path}`] = fn; },
+      },
+      FakeResponse,
+      { root },
+    );
+    const apiRes = routes['POST /api/backup/export']({ includeBase64: true });
+    assert.equal(apiRes.ok, true);
+    assert.ok(apiRes.zipBase64);
+    assert.equal(existsSync(apiRes.zipPath), true);
+
+    const html = readFileSync(join(REPO_ROOT, 'sidecar', 'index.html'), 'utf-8');
+    const appJs = readFileSync(join(REPO_ROOT, 'sidecar', 'app.js'), 'utf-8');
+    const btnPos = html.indexOf('id="btn-backup-export"');
+    const searchPos = html.indexOf('id="prompts-search"');
+    assert.ok(btnPos > 0 && searchPos > btnPos, 'Backup export button must sit near the top of Prompts tab above prompt list');
+    assert.match(appJs, /\/api\/backup\/export/);
+    new vm.Script(appJs, { filename: 'sidecar/app.js' });
+  } finally {
+    rmSync(tempBase, { recursive: true, force: true });
   }
 });
