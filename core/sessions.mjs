@@ -31,6 +31,25 @@ export function loadRegisteredSessions(root = getProjectRoot()) {
   };
 }
 
+const PENDING_SIDECAR_TTL_MS = 180_000;
+const MAX_PENDING_SIDECAR = 5;
+
+function prunePendingSidecarDispatches(list, now = Date.now()) {
+  if (!Array.isArray(list) || !list.length) return [];
+  return list
+    .filter((item) => (
+      item
+      && typeof item === 'object'
+      && typeof item.id === 'string'
+      && item.id
+      && typeof item.text === 'string'
+      && item.text.trim()
+      && Number(item.at || 0) > 0
+      && (now - Number(item.at || 0)) <= PENDING_SIDECAR_TTL_MS
+    ))
+    .slice(-MAX_PENDING_SIDECAR);
+}
+
 /**
  * Registers or refreshes a verified `gemini_cat` conversation so Speak-Up and Sidecar
  * strictly target only conversations inside this project workspace.
@@ -53,6 +72,7 @@ export function registerProjectConversation(
     hasInjectedStaticRules = undefined,
     hasInjectedStartupContext = undefined,
     injectedRulesHash = undefined,
+    consumeSidecarDispatchId = '',
   } = {},
   root = getProjectRoot(),
 ) {
@@ -87,6 +107,7 @@ export function registerProjectConversation(
         injectedRulesHash: typeof injectedRulesHash === 'string' ? injectedRulesHash : '',
         transcriptPath: transcriptPath || '',
         modelName: modelName || '',
+        pendingSidecarDispatches: [],
         turnCount: 0,
       };
       data.sessions.push(entry);
@@ -95,8 +116,12 @@ export function registerProjectConversation(
       entry.lastSeenAt = now;
       if (transcriptPath) entry.transcriptPath = transcriptPath;
       if (modelName) entry.modelName = modelName;
-      if (lastUserMessageAt > 0) entry.lastUserSpeechAt = lastUserMessageAt;
-      if (lastDesktopMessageAt > 0) entry.lastDesktopSpeechAt = lastDesktopMessageAt;
+      if (lastUserMessageAt > 0) {
+        entry.lastUserSpeechAt = Math.max(Number(entry.lastUserSpeechAt || 0), lastUserMessageAt);
+      }
+      if (lastDesktopMessageAt > 0) {
+        entry.lastDesktopSpeechAt = Math.max(Number(entry.lastDesktopSpeechAt || 0), lastDesktopMessageAt);
+      }
       if (turnStartedAt > 0) entry.lastTurnStartAt = turnStartedAt;
       if (turnKey) entry.lastInjectedTurnKey = turnKey;
       if (typeof lastRawUserInput === 'string') entry.lastRawUserInput = lastRawUserInput;
@@ -105,12 +130,97 @@ export function registerProjectConversation(
       if (typeof hasInjectedStaticRules === 'boolean') entry.hasInjectedStaticRules = hasInjectedStaticRules;
       if (typeof hasInjectedStartupContext === 'boolean') entry.hasInjectedStartupContext = hasInjectedStartupContext;
       if (typeof injectedRulesHash === 'string') entry.injectedRulesHash = injectedRulesHash;
+      let pending = prunePendingSidecarDispatches(entry.pendingSidecarDispatches, now);
+      if (consumeSidecarDispatchId) {
+        pending = pending.filter((item) => item.id !== consumeSidecarDispatchId);
+      }
+      entry.pendingSidecarDispatches = pending;
     }
     data.activeConversationId = String(conversationId);
     savedEntry = entry;
     return data;
   });
   return savedEntry;
+}
+
+/**
+ * Records a Sidecar `sendMessage` payload onto the target session before dispatch so
+ * `PreInvocation` can classify the turn accurately even if Antigravity invokes hooks
+ * before flushing the new `SYSTEM_MESSAGE` step into `transcript.jsonl`.
+ */
+export function enqueuePendingSidecarDispatch(
+  conversationId,
+  text,
+  { sourceKind = '', now = Date.now(), root = getProjectRoot() } = {},
+) {
+  const key = canonicalSessionKey(conversationId);
+  const body = String(text || '').trim();
+  if (!key || !body) return '';
+  const dispatchId = `sd_${now}_${Math.random().toString(36).slice(2, 8)}`;
+  updateJsonLocked(getSessionsFilePath(root), { activeConversationId: '', sessions: [] }, (raw) => {
+    const data = {
+      activeConversationId: String(raw?.activeConversationId || ''),
+      sessions: Array.isArray(raw?.sessions) ? raw.sessions.slice() : [],
+    };
+    const entry = data.sessions.find((s) => canonicalSessionKey(s.conversationId) === key);
+    if (!entry) return data;
+    const pending = prunePendingSidecarDispatches(entry.pendingSidecarDispatches, now);
+    pending.push({
+      id: dispatchId,
+      at: now,
+      sourceKind: String(sourceKind || '').slice(0, 24),
+      text: body.slice(0, 4000),
+    });
+    entry.pendingSidecarDispatches = pending.slice(-MAX_PENDING_SIDECAR);
+    return data;
+  });
+  return dispatchId;
+}
+
+/**
+ * Removes an unconsumed pending Sidecar dispatch (e.g. if `app.sendMessage` threw).
+ */
+export function removePendingSidecarDispatch(conversationId, dispatchId, root = getProjectRoot()) {
+  const key = canonicalSessionKey(conversationId);
+  if (!key || !dispatchId) return;
+  updateJsonLocked(getSessionsFilePath(root), { activeConversationId: '', sessions: [] }, (raw) => {
+    const data = {
+      activeConversationId: String(raw?.activeConversationId || ''),
+      sessions: Array.isArray(raw?.sessions) ? raw.sessions.slice() : [],
+    };
+    const entry = data.sessions.find((s) => canonicalSessionKey(s.conversationId) === key);
+    if (!entry || !Array.isArray(entry.pendingSidecarDispatches)) return data;
+    entry.pendingSidecarDispatches = entry.pendingSidecarDispatches.filter((item) => item?.id !== dispatchId);
+    return data;
+  });
+}
+
+/**
+ * Updates `lastUserSpeechAt` (and optionally `lastDesktopSpeechAt`) on an already-registered
+ * `gemini_cat` session without altering `activeConversationId` or turn-injection state.
+ */
+export function noteSessionUserSpeech(
+  conversationId,
+  { at = Date.now(), isDesktop = false, root = getProjectRoot() } = {},
+) {
+  const key = canonicalSessionKey(conversationId);
+  if (!key || !(Number(at) > 0)) return false;
+  let updated = false;
+  updateJsonLocked(getSessionsFilePath(root), { activeConversationId: '', sessions: [] }, (raw) => {
+    const data = {
+      activeConversationId: String(raw?.activeConversationId || ''),
+      sessions: Array.isArray(raw?.sessions) ? raw.sessions.slice() : [],
+    };
+    const entry = data.sessions.find((s) => canonicalSessionKey(s.conversationId) === key);
+    if (!entry) return data;
+    entry.lastUserSpeechAt = Math.max(Number(entry.lastUserSpeechAt || 0), Number(at));
+    if (isDesktop) {
+      entry.lastDesktopSpeechAt = Math.max(Number(entry.lastDesktopSpeechAt || 0), Number(at));
+    }
+    updated = true;
+    return data;
+  });
+  return updated;
 }
 
 /**

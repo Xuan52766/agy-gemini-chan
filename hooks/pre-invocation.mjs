@@ -21,6 +21,7 @@ import {
   buildInChatSpeakUpRule,
   buildProactivePlanCue,
   buildStartupSpeakUpStateSummary,
+  isKeepSleepingMessage,
   loadSpeakUpConfig,
   noteUserSpokeForSpeakUp,
 } from '../core/speak-up.mjs';
@@ -93,23 +94,84 @@ function main() {
   const transcriptPath = payload.transcriptPath || prevSess?.transcriptPath || '';
   const transcriptInfo = inspectTranscriptTail(transcriptPath);
   const cleanPayloadInput = stripAntigravityWrappers(payload.lastUserInput);
+  const invocationNum = Number(payload.invocationNum || 1);
+  const nowMs = Date.now();
 
-  // Sidecar.sendMessage writes a SYSTEM_MESSAGE to transcript.jsonl while payload.lastUserInput stays stale
-  const effectiveInput = (transcriptInfo.hasTranscript && transcriptInfo.isSidecarInput && transcriptInfo.latestInputText)
-    ? transcriptInfo.latestInputText
-    : (cleanPayloadInput || transcriptInfo.latestInputText || '');
+  const pendingSidecar = Array.isArray(prevSess?.pendingSidecarDispatches)
+    ? prevSess.pendingSidecarDispatches.filter((item) => (
+        item && item.id && item.text && Number(item.at || 0) > 0 && (nowMs - Number(item.at || 0)) <= 180_000
+      ))
+    : [];
+  const headPending = invocationNum === 1 ? (pendingSidecar[0] || null) : null;
+  const isNewPayloadUserInput = Boolean(cleanPayloadInput && cleanPayloadInput !== (prevSess?.lastRawUserInput || ''));
+  const isFreshDesktopTranscriptStep = Boolean(
+    transcriptInfo.hasTranscript
+    && !transcriptInfo.isSidecarInput
+    && !transcriptInfo.isMidTurnToolContinuation
+    && transcriptInfo.latestInputStepIndex > Number(prevSess?.lastInputStepIndex ?? -1)
+    && transcriptInfo.latestInputText,
+  );
+  const transcriptSidecarTurnKey = (
+    transcriptInfo.hasTranscript
+    && transcriptInfo.isSidecarInput
+    && transcriptInfo.latestInputStepIndex >= 0
+    && transcriptInfo.latestInputText
+  )
+    ? `step-${transcriptInfo.latestInputStepIndex}:${transcriptInfo.latestInputText.slice(0, 80)}`
+    : '';
+  const isUnansweredTranscriptSidecar = Boolean(
+    transcriptSidecarTurnKey
+    && !transcriptInfo.isMidTurnToolContinuation
+    && (!prevSess || prevSess.lastInjectedTurnKey !== transcriptSidecarTurnKey),
+  );
+  const transcriptMatchesPending = Boolean(
+    headPending
+    && isUnansweredTranscriptSidecar
+    && transcriptInfo.latestInputText.slice(0, 80) === headPending.text.slice(0, 80),
+  );
+
+  // Sidecar.sendMessage writes a SYSTEM_MESSAGE to transcript.jsonl asynchronously while payload.lastUserInput
+  // stays at the previous desktop input. Use the Sidecar handoff queue whenever transcript.jsonl hasn't flushed yet,
+  // while letting an unanswered flushed Sidecar step or a genuinely new desktop USER_INPUT win cleanly.
+  let effectiveInput = '';
+  let turnKey = '';
+  let usedPendingDispatch = false;
+  let consumedSidecarDispatchId = '';
+
+  if (transcriptMatchesPending) {
+    effectiveInput = transcriptInfo.latestInputText;
+    consumedSidecarDispatchId = headPending.id;
+    turnKey = transcriptSidecarTurnKey;
+  } else if (isUnansweredTranscriptSidecar) {
+    effectiveInput = transcriptInfo.latestInputText;
+    turnKey = transcriptSidecarTurnKey;
+  } else if (isNewPayloadUserInput) {
+    effectiveInput = cleanPayloadInput;
+    turnKey = isFreshDesktopTranscriptStep
+      ? `step-${transcriptInfo.latestInputStepIndex}:${effectiveInput.slice(0, 80)}`
+      : `${payload.initialNumSteps ?? ''}:${effectiveInput.slice(0, 80)}`;
+  } else if (isFreshDesktopTranscriptStep) {
+    effectiveInput = transcriptInfo.latestInputText;
+    turnKey = `step-${transcriptInfo.latestInputStepIndex}:${effectiveInput.slice(0, 80)}`;
+  } else if (headPending) {
+    effectiveInput = headPending.text;
+    usedPendingDispatch = true;
+    consumedSidecarDispatchId = headPending.id;
+    turnKey = `sidecar-${headPending.id}`;
+  } else {
+    effectiveInput = (transcriptInfo.hasTranscript && transcriptInfo.isSidecarInput && transcriptInfo.latestInputText)
+      ? transcriptInfo.latestInputText
+      : (cleanPayloadInput || transcriptInfo.latestInputText || '');
+    turnKey = (transcriptInfo.hasTranscript && transcriptInfo.latestInputStepIndex >= 0)
+      ? `step-${transcriptInfo.latestInputStepIndex}:${effectiveInput.slice(0, 80)}`
+      : `${payload.initialNumSteps ?? ''}:${effectiveInput.slice(0, 80)}`;
+  }
 
   const sourceKind = classifyInputSource(effectiveInput);
-  const invocationNum = Number(payload.invocationNum || 1);
-  const turnKey = (transcriptInfo.hasTranscript && transcriptInfo.latestInputStepIndex >= 0)
-    ? `step-${transcriptInfo.latestInputStepIndex}:${effectiveInput.slice(0, 80)}`
-    : `${payload.initialNumSteps ?? ''}:${effectiveInput.slice(0, 80)}`;
-
-  const isNewPayloadUserInput = Boolean(cleanPayloadInput && cleanPayloadInput !== (prevSess?.lastRawUserInput || ''));
   const isMidTurnContinuation =
     invocationNum > 1 ||
-    Boolean(prevSess && prevSess.lastInjectedTurnKey === turnKey && turnKey !== ':') ||
-    Boolean(transcriptInfo.isMidTurnToolContinuation && !isNewPayloadUserInput && !transcriptInfo.isSidecarInput);
+    (!usedPendingDispatch && Boolean(prevSess && prevSess.lastInjectedTurnKey === turnKey && turnKey !== ':')) ||
+    Boolean(transcriptInfo.isMidTurnToolContinuation && !isNewPayloadUserInput && !usedPendingDispatch);
 
   const persona = resolvePersona({ root: ROOT, sessionId: sid });
   const personaHash = computePersonaHash(persona);
@@ -148,9 +210,10 @@ function main() {
       turnStartedAt: !isMidTurnContinuation ? Date.now() : 0,
       turnKey: !isMidTurnContinuation ? turnKey : undefined,
       lastRawUserInput: !isMidTurnContinuation && sourceKind === 'user' ? cleanPayloadInput : undefined,
-      lastInputStepIndex: !isMidTurnContinuation && transcriptInfo.latestInputStepIndex >= 0
+      lastInputStepIndex: !isMidTurnContinuation && !usedPendingDispatch && transcriptInfo.latestInputStepIndex >= 0
         ? transcriptInfo.latestInputStepIndex
         : undefined,
+      consumeSidecarDispatchId: !isMidTurnContinuation ? consumedSidecarDispatchId : '',
       injectedPersonaHash: canInjectTurn ? personaHash : undefined,
       hasInjectedStaticRules: canInjectTurn ? true : undefined,
       hasInjectedStartupContext: canInjectTurn ? true : undefined,
@@ -159,8 +222,7 @@ function main() {
     ROOT,
   );
 
-  const KEEP_SLEEPING_RE = /^(?:(?:晚安|安安|好夢|你?快睡吧?|先?去睡吧?|繼續睡吧?|回去睡吧?|好好休息吧?|好好睡吧?|乖乖睡吧?|睡吧|睡覺吧?|不要醒|別醒|別起床|不用起來|再睡一下|晚安喵)[，,、！!~～.。…\s]*)+$/i;
-  const isKeepSleepingInput = KEEP_SLEEPING_RE.test(cleanHumanInput.trim());
+  const isKeepSleepingInput = isKeepSleepingMessage(cleanHumanInput);
 
   if (!isMidTurnContinuation && isUserTurn) {
     noteUserSpokeForSpeakUp(ROOT, Date.now(), {

@@ -6,13 +6,22 @@ import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 
+import { getFullStateSnapshot } from '../core/bridge.mjs';
 import { rememberMemory } from '../core/memory.mjs';
 import { applyMoodDelta, getMoodSnapshot, saveMoodConfig } from '../core/mood.mjs';
 import { getNestSnapshot, loadNestState, performNestAction } from '../core/nest.mjs';
 import { mutatePersona } from '../core/persona.mjs';
-import { saveTelegramConfig, syncTelegramHistoryFromTranscript } from '../core/telegram.mjs';
+import { enqueuePendingSidecarDispatch, loadRegisteredSessions, registerProjectConversation } from '../core/sessions.mjs';
+import { loadSpeakUpState, saveSpeakUpState } from '../core/speak-up.mjs';
+import {
+  formatTelegramIncomingPrompt,
+  loadTelegramState,
+  pollTelegramOnce,
+  saveTelegramConfig,
+  syncTelegramHistoryFromTranscript,
+} from '../core/telegram.mjs';
 import { isSidecarInputStep, inspectTranscriptTail, extractLatestTurnFromTranscript } from '../hooks/lib.mjs';
-import { appendDiary, appendToChapter } from '../core/xingxi.mjs';
+import { appendDiary, appendToChapter, prepareXingxiPickupMaterial } from '../core/xingxi.mjs';
 import { buildSidecarConfig, setupSidecar } from '../scripts/setup-sidecar.mjs';
 import {
   applyArchiveDirectory,
@@ -1666,5 +1675,207 @@ test('Sidecar fresh-browse routes, HTML/JS UI controls, and XSS/URL safety work 
     assert.match(bootDispatched[0].text, /整理主題認識頁/);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Telegram regression suite: stale transcript handoff resets unansweredCount, Desktop switch wins, poll timestamp is fresh, and Xingxi pickup captures TG turns', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'gemini-cat-tg-fix-'));
+  const transcriptPath = join(dataDir, 'transcript.jsonl');
+  const prevDataDir = process.env.GEMINI_CAT_DATA_DIR;
+  try {
+    process.env.GEMINI_CAT_DATA_DIR = dataDir;
+    const env = { GEMINI_CAT_DATA_DIR: dataDir };
+    const sid = 'tg-fix-conv-1';
+
+    // Seed Fish Memories: one for Telegram turn, one for Desktop return turn (distinct so repeat-suppression doesn't hide recall)
+    rememberMemory({ text: '主人很喜歡去基隆夜市吃泡泡冰', importance: 0.9, tags: ['基隆', '泡泡冰'] }, { root: REPO_ROOT });
+    rememberMemory({ text: '明天早上要記得買鮮奶和吐司', importance: 0.9, tags: ['鮮奶', '吐司'] }, { root: REPO_ROOT });
+
+    // Initial Desktop turn registers the conversation and sets lastDesktopSpeechAt
+    const tDesktop = Date.now() - 60_000;
+    writeFileSync(
+      transcriptPath,
+      [
+        JSON.stringify({ step_index: 1, type: 'USER_INPUT', created_at: new Date(tDesktop).toISOString(), content: '<USER_REQUEST>\n我去洗個澡喔\n</USER_REQUEST>' }),
+        JSON.stringify({ step_index: 2, type: 'PLANNER_RESPONSE', created_at: new Date(tDesktop + 2000).toISOString(), content: '好喔慢洗！' }),
+      ].join('\n') + '\n',
+      'utf-8',
+    );
+    runHook('hooks/pre-invocation.mjs', {
+      conversationId: sid,
+      workspacePaths: [REPO_ROOT],
+      cwd: REPO_ROOT,
+      transcriptPath,
+      invocationNum: 1,
+      initialNumSteps: 1,
+      lastUserInput: '<USER_REQUEST>\n我去洗個澡喔\n</USER_REQUEST>',
+    }, env);
+
+    const desktopSpeechBefore = loadRegisteredSessions(REPO_ROOT).sessions.find((s) => s.conversationId === sid).lastDesktopSpeechAt;
+
+    // Simulate Speak-Up firing while cat is sleeping -> unansweredCount becomes 2, transcript ends at step-3 <speak-up>
+    performNestAction('sleep', { root: REPO_ROOT, now: Date.now() - 10_000 });
+    assert.equal(loadNestState(REPO_ROOT).sleeping, true);
+    const spState = loadSpeakUpState(REPO_ROOT);
+    spState.unansweredCount = 2;
+    spState.lastSpeakAt = Date.now() - 5000;
+    saveSpeakUpState(spState, REPO_ROOT);
+
+    writeFileSync(
+      transcriptPath,
+      [
+        JSON.stringify({ step_index: 1, type: 'USER_INPUT', created_at: new Date(tDesktop).toISOString(), content: '<USER_REQUEST>\n我去洗個澡喔\n</USER_REQUEST>' }),
+        JSON.stringify({ step_index: 2, type: 'PLANNER_RESPONSE', created_at: new Date(tDesktop + 2000).toISOString(), content: '好喔慢洗！' }),
+        JSON.stringify({ step_index: 3, type: 'SYSTEM_MESSAGE', source: 'SYSTEM', created_at: new Date(Date.now() - 5000).toISOString(), content: '<SYSTEM_MESSAGE>\n[Message] sender=sidecar content=<speak-up>\n[SPEAK_UP_INTERNAL]\n洗完澡了沒呀\n</speak-up>\n</SYSTEM_MESSAGE>' }),
+        JSON.stringify({ step_index: 4, type: 'PLANNER_RESPONSE', created_at: new Date(Date.now() - 3000).toISOString(), content: '洗完澡了嗎？' }),
+      ].join('\n') + '\n',
+      'utf-8',
+    );
+
+    // 1. User replies on Telegram; Sidecar enqueues pending dispatch BEFORE Antigravity flushes transcript.jsonl
+    const tgPrompt = formatTelegramIncomingPrompt({ text: '洗完啦！突然超想吃基隆夜市泡泡冰', senderLabel: '@owner', root: REPO_ROOT });
+    const dispatchId = enqueuePendingSidecarDispatch(sid, tgPrompt, { sourceKind: 'telegram', root: REPO_ROOT });
+    assert.ok(dispatchId);
+
+    // PreInvocation runs while transcript.jsonl STILL ends at step-3 <speak-up> & payload.lastUserInput is STILL stale desktop text!
+    const tgPre = runHook('hooks/pre-invocation.mjs', {
+      conversationId: sid,
+      workspacePaths: [REPO_ROOT],
+      cwd: REPO_ROOT,
+      transcriptPath,
+      invocationNum: 1,
+      initialNumSteps: 5,
+      lastUserInput: '<USER_REQUEST>\n我去洗個澡喔\n</USER_REQUEST>',
+    }, env);
+    const tgInjected = tgPre.injectSteps?.[0]?.systemMessage?.systemMessage || '';
+    assert.match(tgInjected, /泡泡冰/, 'Telegram turn must run Fish Memory recall for the actual TG message even when transcript is stale');
+    assert.equal(loadSpeakUpState(REPO_ROOT).unansweredCount, 0, 'Telegram reply must immediately reset unansweredCount to 0');
+    assert.equal(loadNestState(REPO_ROOT).sleeping, false, 'Telegram reply must wake sleeping cat');
+
+    const sessAfterTg = loadRegisteredSessions(REPO_ROOT).sessions.find((s) => s.conversationId === sid);
+    assert.ok(sessAfterTg.lastUserSpeechAt >= desktopSpeechBefore);
+    assert.equal(sessAfterTg.lastDesktopSpeechAt, desktopSpeechBefore, 'Telegram turn must not inflate lastDesktopSpeechAt');
+    assert.equal(sessAfterTg.pendingSidecarDispatches.length, 0, 'Pending Sidecar dispatch must be consumed once');
+
+    // Mid-turn tool continuation after transcript flushes [TELEGRAM_INCOMING] + tool output is cleanly skipped
+    const tgFlushTs = new Date().toISOString();
+    writeFileSync(
+      transcriptPath,
+      [
+        JSON.stringify({ step_index: 1, type: 'USER_INPUT', created_at: new Date(tDesktop).toISOString(), content: '<USER_REQUEST>\n我去洗個澡喔\n</USER_REQUEST>' }),
+        JSON.stringify({ step_index: 2, type: 'PLANNER_RESPONSE', created_at: new Date(tDesktop + 2000).toISOString(), content: '好喔慢洗！' }),
+        JSON.stringify({ step_index: 3, type: 'SYSTEM_MESSAGE', source: 'SYSTEM', created_at: new Date(Date.now() - 5000).toISOString(), content: '<SYSTEM_MESSAGE>\n[Message] sender=sidecar content=<speak-up>\n[SPEAK_UP_INTERNAL]\n洗完澡了沒呀\n</speak-up>\n</SYSTEM_MESSAGE>' }),
+        JSON.stringify({ step_index: 4, type: 'PLANNER_RESPONSE', created_at: new Date(Date.now() - 3000).toISOString(), content: '洗完澡了嗎？' }),
+        JSON.stringify({ step_index: 5, type: 'SYSTEM_MESSAGE', source: 'SYSTEM', created_at: tgFlushTs, content: `<SYSTEM_MESSAGE>\n[Message] sender=sidecar content=${tgPrompt}\n</SYSTEM_MESSAGE>` }),
+        JSON.stringify({ step_index: 6, type: 'PLANNER_RESPONSE', created_at: tgFlushTs, content: '', tool_calls: [{ name: 'mood_update' }] }),
+        JSON.stringify({ step_index: 7, type: 'GENERIC', created_at: tgFlushTs, content: '{"ok":true}' }),
+      ].join('\n') + '\n',
+      'utf-8',
+    );
+    const tgMidTurn = runHook('hooks/pre-invocation.mjs', {
+      conversationId: sid,
+      workspacePaths: [REPO_ROOT],
+      cwd: REPO_ROOT,
+      transcriptPath,
+      invocationNum: 1,
+      initialNumSteps: 8,
+      lastUserInput: '<USER_REQUEST>\n我去洗個澡喔\n</USER_REQUEST>',
+    }, env);
+    assert.deepEqual(tgMidTurn, {}, 'Mid-turn tool continuation of a Sidecar Telegram turn must not re-inject');
+
+    // 2. Switching back to Desktop while transcript tail is still [TELEGRAM_INCOMING]: new Desktop payload wins!
+    writeFileSync(
+      transcriptPath,
+      [
+        JSON.stringify({ step_index: 5, type: 'SYSTEM_MESSAGE', source: 'SYSTEM', created_at: tgFlushTs, content: `<SYSTEM_MESSAGE>\n[Message] sender=sidecar content=${tgPrompt}\n</SYSTEM_MESSAGE>` }),
+        JSON.stringify({ step_index: 8, type: 'PLANNER_RESPONSE', created_at: tgFlushTs, content: '泡泡冰超讚！' }),
+      ].join('\n') + '\n',
+      'utf-8',
+    );
+    const desktopAfterTg = runHook('hooks/pre-invocation.mjs', {
+      conversationId: sid,
+      workspacePaths: [REPO_ROOT],
+      cwd: REPO_ROOT,
+      transcriptPath,
+      invocationNum: 1,
+      initialNumSteps: 9,
+      lastUserInput: '<USER_REQUEST>\n我回到電腦前囉，明天早上要買鮮奶嗎\n</USER_REQUEST>',
+    }, env);
+    assert.match(desktopAfterTg.injectSteps?.[0]?.systemMessage?.systemMessage || '', /鮮奶/);
+    const sessAfterDesktop = loadRegisteredSessions(REPO_ROOT).sessions.find((s) => s.conversationId === sid);
+    assert.ok(sessAfterDesktop.lastDesktopSpeechAt > desktopSpeechBefore, 'Desktop reply after TG turn must update lastDesktopSpeechAt');
+
+    // 3. Stop hook belt-and-suspenders resets unansweredCount on a Telegram turn if still > 0
+    const spDirty = loadSpeakUpState(REPO_ROOT);
+    spDirty.unansweredCount = 1;
+    spDirty.lastSpeakAt = Date.now() - 10_000;
+    saveSpeakUpState(spDirty, REPO_ROOT);
+    runHook('hooks/stop.mjs', {
+      conversationId: sid,
+      workspacePaths: [REPO_ROOT],
+      cwd: REPO_ROOT,
+      transcriptPath,
+    }, env);
+    assert.equal(loadSpeakUpState(REPO_ROOT).unansweredCount, 0, 'Stop hook must heal unansweredCount on Telegram turns');
+
+    // 4. Xingxi pickup material captures [TELEGRAM_INCOMING] user turns alongside PLANNER_RESPONSE
+    const mat = prepareXingxiPickupMaterial(REPO_ROOT, { targetConvId: sid });
+    const rawSaved = readFileSync(mat.filePath, 'utf-8');
+    assert.match(mat.previewText, /主人（Telegram）：洗完啦！突然超想吃基隆夜市泡泡冰/);
+    assert.match(mat.previewText, /Gemini-chan：泡泡冰超讚！/);
+    assert.match(rawSaved, /主人（Telegram）：洗完啦！突然超想吃基隆夜市泡泡冰/);
+
+    // 5. pollTelegramOnce stamps lastReceivedAt AFTER getUpdates returns (not before long-poll wait)
+    saveTelegramConfig({
+      enabled: true,
+      botToken: '123456:TEST_TOKEN_POLL_FRESH_9999',
+      allowedChatId: '7777',
+      receiveEnabled: true,
+    }, REPO_ROOT);
+    const tBeforePoll = Date.now();
+    let tAfterDelay = 0;
+    const delayedFetch = async () => {
+      await new Promise((r) => setTimeout(r, 45));
+      tAfterDelay = Date.now();
+      return {
+        ok: true,
+        status: 200,
+        async text() {
+          return JSON.stringify({
+            ok: true,
+            result: [{
+              update_id: 9001,
+              message: {
+                message_id: 501,
+                chat: { id: 7777 },
+                from: { username: 'owner', is_bot: false },
+                text: '手機剛發的測試',
+              },
+            }],
+          });
+        },
+      };
+    };
+    const pollRes = await pollTelegramOnce(REPO_ROOT, {
+      fetchFn: delayedFetch,
+      timeoutSec: 1,
+      dispatchToConversation: async () => {},
+    });
+    assert.equal(pollRes.ok, true);
+    assert.equal(pollRes.handled, 1);
+    const tgStateAfterPoll = loadTelegramState(REPO_ROOT);
+    assert.ok(tgStateAfterPoll.lastReceivedAt >= tAfterDelay, `lastReceivedAt (${tgStateAfterPoll.lastReceivedAt}) must be >= post-poll time (${tAfterDelay}) > pre-poll (${tBeforePoll})`);
+
+    // 6. getFullStateSnapshot heals unansweredCount when telegram.lastReceivedAt >= speakUp.lastSpeakAt
+    const spHealed = loadSpeakUpState(REPO_ROOT);
+    spHealed.unansweredCount = 1;
+    spHealed.lastSpeakAt = tgStateAfterPoll.lastReceivedAt - 1000;
+    saveSpeakUpState(spHealed, REPO_ROOT);
+    const snap = getFullStateSnapshot({ root: REPO_ROOT, sessionId: sid });
+    assert.equal(snap.speakUp.state.unansweredCount, 0, 'getFullStateSnapshot must incorporate telegram.lastReceivedAt into speak-up sync');
+  } finally {
+    if (prevDataDir === undefined) delete process.env.GEMINI_CAT_DATA_DIR;
+    else process.env.GEMINI_CAT_DATA_DIR = prevDataDir;
+    rmSync(dataDir, { recursive: true, force: true });
   }
 });

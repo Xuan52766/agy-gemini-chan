@@ -65,8 +65,12 @@ export function getFullStateSnapshot({ root = getProjectRoot(), sessionId = '', 
   const persona = getPersonaSnapshot({ root, sessionId: activeSid, cwd: cwd || root });
   const memory = getMemorySnapshot(root, now);
   const xingxi = getXingxiSnapshot(root);
-  const speakUp = getSpeakUpSnapshot(root, activeSession?.lastUserSpeechAt || 0, new Date(now));
   const telegram = getTelegramSnapshot(root, now);
+  const effectiveLastUserSpeechAt = Math.max(
+    Number(activeSession?.lastUserSpeechAt || 0),
+    Number(telegram?.status?.lastReceivedAt || 0),
+  );
+  const speakUp = getSpeakUpSnapshot(root, effectiveLastUserSpeechAt, new Date(now));
 
   const centralOverrides = loadPromptOverrides(root);
   const bridgedItems = [

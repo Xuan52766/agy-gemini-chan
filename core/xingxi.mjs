@@ -12,7 +12,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
-import { isInternalPickupSkipText, XINGXI_PICKUP_MARKER } from './markers.mjs';
+import { isInternalPickupSkipText, TELEGRAM_INCOMING_MARKER, XINGXI_PICKUP_MARKER } from './markers.mjs';
 import { listCoreMemoryAnchors, listMemoriesCreatedOnDay } from './memory.mjs';
 import { listDayMoodTimeline } from './mood.mjs';
 import { resolvePrompt } from './prompts.mjs';
@@ -26,9 +26,11 @@ import {
   readJsonSafe,
   readTextSafe,
   stripAntigravityWrappers,
+  unwrapSidecarSystemEnvelope,
   writeJsonAtomic,
   writeTextAtomic,
 } from './storage.mjs';
+import { extractTelegramCleanUserText } from './telegram.mjs';
 import { loadChineseDict, loadCommonWords, tokenize, toSimplifiedApprox } from './tokenizer.mjs';
 import {
   analyzeWikiGaps,
@@ -1451,12 +1453,27 @@ export function prepareXingxiPickupMaterial(
         continue;
       }
 
-      if (type !== 'USER_INPUT' && type !== 'PLANNER_RESPONSE') continue;
       const rawContent = typeof step.content === 'string' ? step.content.trim() : '';
       if (!rawContent) continue;
-      if (type === 'USER_INPUT' && isInternalTurnText(rawContent)) continue;
 
-      const content = type === 'USER_INPUT' ? stripAntigravityWrappers(rawContent) : rawContent;
+      let content = '';
+      let speaker = '';
+      if (type === 'USER_INPUT') {
+        if (isInternalTurnText(rawContent)) continue;
+        content = stripAntigravityWrappers(rawContent);
+        speaker = '主人';
+      } else if (type === 'SYSTEM_MESSAGE' && step.source !== 'SYSTEM_SDK') {
+        const unwrapped = unwrapSidecarSystemEnvelope(rawContent);
+        if (!unwrapped.startsWith(TELEGRAM_INCOMING_MARKER)) continue;
+        content = extractTelegramCleanUserText(rawContent);
+        speaker = '主人（Telegram）';
+      } else if (type === 'PLANNER_RESPONSE') {
+        content = rawContent;
+        speaker = 'Gemini-chan';
+      } else {
+        continue;
+      }
+
       if (!content || content.startsWith('<')) continue;
 
       const ts = step.created_at ? Date.parse(step.created_at) : 0;
@@ -1474,7 +1491,6 @@ export function prepareXingxiPickupMaterial(
       }
 
       const clock = Number.isFinite(ts) && ts > 0 ? localClockDisplay(ts) : day;
-      const speaker = type === 'USER_INPUT' ? '主人' : 'Gemini-chan';
       const dedupKey = `${speaker}|${clock}|${content.slice(0, 160)}`;
       if (seenTurnKeys.has(dedupKey)) continue;
       seenTurnKeys.add(dedupKey);

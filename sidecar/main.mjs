@@ -10,13 +10,26 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { getFullStateSnapshot } from '../core/bridge.mjs';
+import { classifyInputSource, getFullStateSnapshot } from '../core/bridge.mjs';
 import { maybeRefreshFreshFeed } from '../core/fresh-browse.mjs';
 import { loadMoodState } from '../core/mood.mjs';
-import { executeSpeakUpTick, loadSpeakUpConfig, saveSpeakUpConfig } from '../core/speak-up.mjs';
 import {
+  enqueuePendingSidecarDispatch,
+  noteSessionUserSpeech,
+  removePendingSidecarDispatch,
+} from '../core/sessions.mjs';
+import {
+  executeSpeakUpTick,
+  isKeepSleepingMessage,
+  loadSpeakUpConfig,
+  noteUserSpokeForSpeakUp,
+  saveSpeakUpConfig,
+} from '../core/speak-up.mjs';
+import {
+  extractTelegramCleanUserText,
   flushTelegramOutbox,
   loadTelegramConfig,
+  loadTelegramState,
   pollTelegramOnce,
   touchTelegramSidecarAlive,
 } from '../core/telegram.mjs';
@@ -46,7 +59,17 @@ async function start() {
 
   const sendToConversation = async (conversationId, text) => {
     appendLogLine(LOG_PATH, `Sending message to gemini_cat conversation ${conversationId.slice(-8)}`);
-    return app.sendMessage(conversationId, text);
+    const dispatchId = enqueuePendingSidecarDispatch(conversationId, text, {
+      sourceKind: classifyInputSource(text),
+      now: Date.now(),
+      root: ROOT,
+    });
+    try {
+      return await app.sendMessage(conversationId, text);
+    } catch (err) {
+      if (dispatchId) removePendingSidecarDispatch(conversationId, dispatchId, ROOT);
+      throw err;
+    }
   };
 
   registerSidecarRoutes(app, Response, { root: ROOT, sendMessageFn: sendToConversation });
@@ -112,10 +135,15 @@ async function start() {
       // Check Speak-Up (AI-scheduled plans & jittered routines checked every 60s; dice fallback obeys intervalMinutes)
       if (!spCfg.enabled || !targetEntry || xingxiRes?.action === 'dispatched') return;
 
+      const tgState = loadTelegramState(ROOT);
+      const effectiveLastSpeechAt = Math.max(
+        Number(targetEntry.lastUserSpeechAt || 0),
+        Number(tgState.lastReceivedAt || 0),
+      );
       await executeSpeakUpTick({
         root: ROOT,
         now: new Date(nowMs),
-        lastUserSpeechAt: targetEntry.lastUserSpeechAt || 0,
+        lastUserSpeechAt: effectiveLastSpeechAt,
         targetConvId: targetEntry.conversationId,
         sender: sendToConversation,
       });
@@ -158,20 +186,36 @@ async function start() {
       targetId = activeEntry?.conversationId || '';
     }
 
+    const recordTelegramUserSpoke = (convId) => {
+      const spokenAt = Date.now();
+      if (convId) {
+        noteSessionUserSpeech(convId, { at: spokenAt, isDesktop: false, root: ROOT });
+      }
+      noteUserSpokeForSpeakUp(ROOT, spokenAt, {
+        keepSleeping: isKeepSleepingMessage(extractTelegramCleanUserText(formattedText)),
+      });
+    };
+
     if (!targetId) {
       if (tgCfg.followActive && typeof app.startConversation === 'function') {
         appendLogLine(LOG_PATH, 'No existing gemini_cat session; starting new conversation for Telegram message');
-        return app.startConversation(formattedText, { model: 'flash' });
+        const started = await app.startConversation(formattedText, { model: 'flash' });
+        recordTelegramUserSpoke('');
+        return started;
       }
       throw new Error('找不到線上 gemini_cat 對話，請先在 Antigravity 開啟專案對話');
     }
 
     try {
-      return await sendToConversation(targetId, formattedText);
+      const res = await sendToConversation(targetId, formattedText);
+      recordTelegramUserSpoke(targetId);
+      return res;
     } catch (err) {
       // Single retry after brief pause if Antigravity was finishing a turn
       await sleepMs(2000);
-      return sendToConversation(targetId, formattedText);
+      const res = await sendToConversation(targetId, formattedText);
+      recordTelegramUserSpoke(targetId);
+      return res;
     }
   };
 

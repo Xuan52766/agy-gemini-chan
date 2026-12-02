@@ -20,6 +20,7 @@ import {
   markMoodTurnHash,
 } from '../core/mood.mjs';
 import { loadNestState, setNestActivity } from '../core/nest.mjs';
+import { isKeepSleepingMessage, loadSpeakUpState, noteUserSpokeForSpeakUp } from '../core/speak-up.mjs';
 import {
   extractTelegramCleanUserText,
   flushTelegramOutbox,
@@ -51,6 +52,7 @@ async function main() {
   const fallbackInput = userText || stripAntigravityWrappers(payload.lastUserInput);
   const mode = classifyInputSource(fallbackInput);
 
+  const nowMs = Date.now();
   registerProjectConversation(
     {
       conversationId: sid,
@@ -59,6 +61,7 @@ async function main() {
       transcriptPath: payload.transcriptPath,
       modelName: payload.modelName,
       sourceKind: mode,
+      lastUserMessageAt: mode === 'telegram' ? nowMs : 0,
     },
     ROOT,
   );
@@ -66,6 +69,15 @@ async function main() {
   const sessions = loadRegisteredSessions(ROOT);
   const sess = sessions.sessions.find((s) => canonicalSessionKey(s.conversationId) === canonicalSessionKey(sid));
   const turnStartAt = Number(sess?.lastTurnStartAt || 0);
+  if (mode === 'telegram') {
+    const spState = loadSpeakUpState(ROOT);
+    const speakAt = Number(spState?.lastSpeakAt || 0);
+    if (spState.unansweredCount > 0 && (!turnStartAt || speakAt <= turnStartAt + 5000)) {
+      noteUserSpokeForSpeakUp(ROOT, nowMs, {
+        keepSleeping: isKeepSleepingMessage(extractTelegramCleanUserText(fallbackInput)),
+      });
+    }
+  }
   const turnHash = (fallbackInput || assistantText)
     ? createHash('sha1').update(`${mode}:${fallbackInput}\n---\n${assistantText}`).digest('hex')
     : '';

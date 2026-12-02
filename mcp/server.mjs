@@ -16,7 +16,7 @@ import { getSpeakUpSnapshot, mutateSpeakUpPlan } from '../core/speak-up.mjs';
 import {
   getTelegramSnapshot,
   loadTelegramConfig,
-  recordTelegramMcpSentFile,
+  recordTelegramMcpSent,
   telegramSendFile,
   telegramSendText,
 } from '../core/telegram.mjs';
@@ -713,13 +713,14 @@ async function callTool(name, args = {}) {
         if (!res.ok) {
           return { content: [{ type: 'text', text: `✗ Telegram 傳檔失敗：${res.error}` }] };
         }
-        recordTelegramMcpSentFile(ROOT, res.filePath || filePath);
+        recordTelegramMcpSent(ROOT, { text, filePath: res.filePath || filePath, method: res.method });
         return { content: [{ type: 'text', text: `✓ 已透過 ${res.method} 傳送檔案到 Telegram：${res.filePath}` }] };
       }
       const res = await telegramSendText(cfg.botToken, chatId, text);
       if (!res.ok) {
         return { content: [{ type: 'text', text: `✗ Telegram 發送失敗：${res.error}` }] };
       }
+      recordTelegramMcpSent(ROOT, { text, method: 'sendMessage' });
       return { content: [{ type: 'text', text: '✓ 已傳送訊息到 Telegram' }] };
     }
     default:

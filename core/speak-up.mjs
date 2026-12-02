@@ -417,6 +417,12 @@ export function resetSpeakUpUnanswered(root, now = Date.now()) {
   return saveSpeakUpState(state, root);
 }
 
+const KEEP_SLEEPING_RE = /^(?:(?:晚安|安安|好夢|你?快睡吧?|先?去睡吧?|繼續睡吧?|回去睡吧?|好好休息吧?|好好睡吧?|乖乖睡吧?|睡吧|睡覺吧?|不要醒|別醒|別起床|不用起來|再睡一下|晚安喵)[，,、！!~～.。…\s]*)+$/i;
+
+export function isKeepSleepingMessage(text = '') {
+  return KEEP_SLEEPING_RE.test(String(text || '').trim());
+}
+
 export function noteUserSpokeForSpeakUp(
   root,
   now = Date.now(),

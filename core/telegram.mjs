@@ -1494,20 +1494,57 @@ export async function flushTelegramOutbox(
 }
 
 /**
+ * Records an MCP `telegram_send` transfer (text and/or file) into Telegram state,
+ * chat history, logs, and duplicate-send suppression list.
+ */
+export function recordTelegramMcpSent(
+  root = getProjectRoot(),
+  { text = '', filePath = '', method = '' } = {},
+  now = Date.now(),
+) {
+  const cfg = loadTelegramConfig(root);
+  const cleanText = String(text || '').trim();
+  const norm = filePath ? (resolveCanonicalRealPath(filePath) || normalizePathOrUri(filePath)) : '';
+  const fileName = filePath ? basename(filePath) : '';
+  updateTelegramStateLocked(root, (st) => {
+    if (norm) st.recentMcpSentFiles.push({ at: now, path: norm });
+    st.lastSentAt = now;
+    if (cleanText || fileName) {
+      appendTelegramChatEntry(
+        st,
+        {
+          dir: 'out',
+          mode: 'mcp',
+          sender: 'Gemini 貓貓',
+          text: cleanText,
+          files: fileName ? [fileName] : [],
+          silent: false,
+        },
+        now,
+        cfg.botToken,
+      );
+      appendTelegramLog(
+        st,
+        `已透過工具主動傳送${method ? ` (${method})` : ''}到 Telegram（${cleanText ? `${cleanText.slice(0, 22)}${cleanText.length > 22 ? '…' : ''}` : ''}${fileName ? `${cleanText ? ' + ' : ''}${fileName}` : ''}）`,
+        now,
+        cfg.botToken,
+      );
+    }
+  });
+}
+
+/**
  * Records an MCP `telegram_send` file transfer so `Stop` hook doesn't duplicate-send it.
  */
 export function recordTelegramMcpSentFile(root = getProjectRoot(), filePath, now = Date.now()) {
   const norm = resolveCanonicalRealPath(filePath) || normalizePathOrUri(filePath);
   if (!norm) return;
-  updateTelegramStateLocked(root, (st) => {
-    st.recentMcpSentFiles.push({ at: now, path: norm });
-    st.lastSentAt = now;
-  });
+  recordTelegramMcpSent(root, { filePath }, now);
 }
 
 export async function pollTelegramOnce(
   root = getProjectRoot(),
-  { dispatchToConversation = null, fetchFn = fetch, timeoutSec = 20, now = Date.now() } = {},
+  { dispatchToConversation = null, fetchFn = fetch, timeoutSec = 20, now = null } = {},
 ) {
   const cfg = loadTelegramConfig(root);
   if (!cfg.enabled || !cfg.botToken) {
@@ -1515,12 +1552,15 @@ export async function pollTelegramOnce(
   }
   const state = loadTelegramState(root);
   const res = await telegramGetUpdates(cfg.botToken, state.lastUpdateId + 1, { timeoutSec, fetchFn });
+  // Compute wall-clock AFTER long-polling returns (up to 20s wait) so `lastReceivedAt`,
+  // desktop-mute override, and incoming prompt clock are never stale by up to 20 seconds.
+  const resolvedNow = (typeof now === 'number' && Number.isFinite(now) && now > 0) ? now : Date.now();
   if (!res.ok) {
     const errText = redactToken(res.description || 'getUpdates 失敗', cfg.botToken);
     updateTelegramStateLocked(root, (stNow) => {
-      stNow.lastPollAt = now;
+      stNow.lastPollAt = resolvedNow;
       stNow.lastPollError = errText;
-      appendTelegramLog(stNow, `輪詢錯誤：${errText}`, now, cfg.botToken);
+      appendTelegramLog(stNow, `輪詢錯誤：${errText}`, resolvedNow, cfg.botToken);
     });
     return { ok: false, error: errText };
   }
@@ -1534,7 +1574,7 @@ export async function pollTelegramOnce(
   const updates = Array.isArray(res.result) ? res.result : [];
   if (!updates.length) {
     updateTelegramStateLocked(root, (stQuiet) => {
-      stQuiet.lastPollAt = now;
+      stQuiet.lastPollAt = resolvedNow;
       stQuiet.lastPollError = '';
     });
     return { ok: true, updates: 0 };
@@ -1544,7 +1584,7 @@ export async function pollTelegramOnce(
     root,
     dispatchToConversation,
     fetchFn,
-    now,
+    now: resolvedNow,
   });
   return { ok: true, updates: updates.length, handled: batch.handled };
 }
