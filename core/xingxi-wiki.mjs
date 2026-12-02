@@ -140,6 +140,30 @@ export function listWikiPages(root = getProjectRoot()) {
 
   for (const { dir, prefix } of dirs) {
     if (!existsSync(dir)) continue;
+
+    // Collect earliest preserved snapshot mtimeMs per topic from `.history/<title>-YYYY-MM-DD.md`
+    // so editing a page later never teleports its Star Map birth timestamp forward to today.
+    const earliestHistoryMs = new Map();
+    const historyDir = join(dir, WIKI_HISTORY_DIR_NAME);
+    if (existsSync(historyDir)) {
+      try {
+        for (const hent of readdirSync(historyDir, { withFileTypes: true })) {
+          if (!hent.isFile() || extname(hent.name).toLowerCase() !== '.md') continue;
+          const hm = /^(.+)-(\d{4}-\d{2}-\d{2})\.md$/i.exec(hent.name);
+          if (!hm) continue;
+          const hKey = normalizeTitleKey(hm[1]);
+          if (!hKey) continue;
+          try {
+            const hMtime = statSync(join(historyDir, hent.name)).mtimeMs || 0;
+            if (hMtime > 0) {
+              const prevMin = earliestHistoryMs.get(hKey);
+              if (!prevMin || hMtime < prevMin) earliestHistoryMs.set(hKey, hMtime);
+            }
+          } catch { /* ignore */ }
+        }
+      } catch { /* ignore */ }
+    }
+
     let entries = [];
     try {
       entries = readdirSync(dir, { withFileTypes: true });
@@ -162,6 +186,10 @@ export function listWikiPages(root = getProjectRoot()) {
       try {
         mtimeMs = statSync(fullPath).mtimeMs || 0;
       } catch { /* ignore */ }
+      const histMin = earliestHistoryMs.get(key) || 0;
+      const createdMs = histMin > 0 && mtimeMs > 0
+        ? Math.min(histMin, mtimeMs)
+        : (histMin || mtimeMs || 0);
       seenKeys.add(key);
       pages.push({
         title,
@@ -173,6 +201,7 @@ export function listWikiPages(root = getProjectRoot()) {
         content,
         chars: content.length,
         mtimeMs,
+        createdMs,
         links: extractWikiLinks(content, title),
       });
     }

@@ -494,17 +494,17 @@ export function parseMarkdownToStars(filePath, relName) {
   const inferStarTs = (star) => {
     const txt = `${star.title || ''}\n${star.text || ''}`;
     let m = /(\d{4})-(\d{2})-(\d{2})/.exec(txt);
-    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+    if (m) return { ts: new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime(), explicit: true };
     m = /\*\*(\d{2})-(\d{2})/.exec(txt);
     if (m) {
       const y = new Date().getFullYear();
-      return new Date(y, Number(m[1]) - 1, Number(m[2])).getTime();
+      return { ts: new Date(y, Number(m[1]) - 1, Number(m[2])).getTime(), explicit: true };
     }
     if (star.date) {
       const d = /(\d{4})-(\d{2})-(\d{2})/.exec(String(star.date));
-      if (d) return new Date(Number(d[1]), Number(d[2]) - 1, Number(d[3])).getTime();
+      if (d) return { ts: new Date(Number(d[1]), Number(d[2]) - 1, Number(d[3])).getTime(), explicit: true };
     }
-    return fileMtimeMs || Date.now();
+    return { ts: fileMtimeMs || Date.now(), explicit: false };
   };
 
   let idx = 0;
@@ -516,8 +516,9 @@ export function parseMarkdownToStars(filePath, relName) {
     if (evDate) star.eventDate = evDate;
     const dStr = star.kind === 'card' ? (evDate || star.date || '') : (star.date || '');
     star.date = dStr;
-    const parsedTs = inferStarTs(star);
-    star.ts = Number.isFinite(parsedTs) && parsedTs > 0 ? parsedTs : now;
+    const inferred = inferStarTs(star);
+    star.hasExplicitDate = inferred.explicit;
+    star.ts = Number.isFinite(inferred.ts) && inferred.ts > 0 ? inferred.ts : now;
     const ageDays = Math.max(0, (now - star.ts) / 86400000);
     star.energy = Math.max(0.35, Math.min(1, 1 - ageDays / 180));
   }
@@ -744,7 +745,24 @@ export function buildStarGraph(root) {
     stars.push(...parseMarkdownToStars(f.path, f.name.replace(/\.md$/i, '')));
   }
 
+  // Anchor undated foundation card stars (e.g. Ch.1 / Ch.2 quotes & style rules) to the archive's
+  // earliest explicit date so editing `記憶卡.md` on a later day never teleports old stars to today.
+  let originTs = 0;
+  for (const s of stars) {
+    if (s.hasExplicitDate && Number.isFinite(s.ts) && s.ts > 0) {
+      if (!originTs || s.ts < originTs) originTs = s.ts;
+    }
+  }
+  if (originTs > 0) {
+    for (const s of stars) {
+      if (s.kind === 'card' && !s.hasExplicitDate) {
+        s.ts = originTs;
+      }
+    }
+  }
+
   // Topic Wiki pages (`認識/*.md`, excluding `目錄.md`) become first-class `kind: 'wiki'` stars
+  // anchored to their stable birth timestamp (`createdMs`, preserved via `.history/` snapshots)
   const allWikiPages = listWikiPages(root);
   const wikiStars = [];
   const wikiIdByKey = new Map();
@@ -752,8 +770,9 @@ export function buildStarGraph(root) {
   for (const p of allWikiPages) {
     if (p.isCatalog) continue;
     const id = `wiki:${p.key}`;
-    const ts = p.mtimeMs || now;
-    const ageDays = Math.max(0, (now - ts) / 86400000);
+    const ts = p.createdMs || p.mtimeMs || now;
+    const energyRefTs = p.mtimeMs || ts;
+    const ageDays = Math.max(0, (now - energyRefTs) / 86400000);
     const star = {
       id,
       kind: 'wiki',

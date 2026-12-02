@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -2230,11 +2230,20 @@ test('Phase A & B & D core: xingxi-wiki CRUD, .history snapshot, paging, gap rep
     const searchWikiPage2 = searchXingxiArchive({ keyword: '衣索比亞', maxChars: 2000, offset: searchWiki.nextOffset }, root);
     assert.equal(searchWikiPage2.ok, true);
 
-    // Star graph includes wiki stars & elevated wiki-link edges (both wiki<->wiki and diary->wiki)
+    // Star graph includes wiki stars & elevated wiki-link edges (both wiki<->wiki and diary->wiki),
+    // and anchors undated card stars + edited wiki stars to stable birth dates (never teleporting to today)
+    appendToChapter(2, '- 「沒有寫日期的基礎口癖」', root);
+    const oldWikiBirth = new Date('2026-11-24T10:00:00');
+    utimesSync(w1v2.backupPath, oldWikiBirth, oldWikiBirth);
     const graph = buildStarGraph(root);
     assert.equal(graph.stats.wikis, 2);
     assert.ok(graph.stats.wikiLinks >= 2);
-    assert.ok(graph.stars.some((s) => s.kind === 'wiki' && s.title === '手沖咖啡'));
+    const coffeeWikiStar = graph.stars.find((s) => s.kind === 'wiki' && s.title === '手沖咖啡');
+    assert.ok(coffeeWikiStar);
+    assert.equal(new Date(coffeeWikiStar.ts).toLocaleDateString('sv-SE'), '2026-11-24');
+    const undatedCh2Star = graph.stars.find((s) => s.kind === 'card' && s.chapter === 2 && s.text.includes('基礎口癖'));
+    assert.ok(undatedCh2Star);
+    assert.equal(new Date(undatedCh2Star.ts).toLocaleDateString('sv-SE'), '2026-11-23');
     assert.ok(graph.links.some((l) => l.kind === 'wiki-link' && l.label === '手沖咖啡'));
     assert.ok(graph.links.some((l) => l.kind === 'wiki-link' && l.label === '草莓大福'));
 
