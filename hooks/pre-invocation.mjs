@@ -13,7 +13,7 @@
 import { createHash } from 'node:crypto';
 import { classifyInputSource, loadRegisteredSessions, registerProjectConversation } from '../core/bridge.mjs';
 import { buildInChatMemoryRule, loadMemoryStore, recallMemories } from '../core/memory.mjs';
-import { buildInChatMoodRule, buildSessionMoodGuide, consumeMoodInjection, getMoodSnapshot, loadMoodConfig } from '../core/mood.mjs';
+import { buildInChatMoodRule, buildSessionMoodAnchor, consumeMoodInjection, getMoodSnapshot, loadMoodConfig } from '../core/mood.mjs';
 import { getNestSnapshot, consumePendingNestContext, loadNestState, setNestActivity, wakeFromSleep } from '../core/nest.mjs';
 import { resolvePersona } from '../core/persona.mjs';
 import { loadPromptOverrides, resolvePrompt } from '../core/prompts.mjs';
@@ -182,13 +182,23 @@ function main() {
   const rulesHash = computeRulesHash(moodCfgNow, memPolicyNow, spCfgNow, promptOverridesNow);
   const canInjectTurn = !isMidTurnContinuation && sourceKind !== 'xingxi-pickup';
   const needsStartupInject = canInjectTurn && !prevSess?.hasInjectedStartupContext;
+  const compactedSinceLastTurn = Boolean(
+    canInjectTurn
+    && !needsStartupInject
+    && transcriptInfo.hasTranscript
+    && (
+      (transcriptInfo.checkpointCount > Number(prevSess?.lastSeenCheckpointCount || 0))
+      || (transcriptInfo.latestCheckpointStepIndex > Number(prevSess?.lastSeenCheckpointStepIndex ?? -1))
+    ),
+  );
+  const personaChanged = Boolean(prevSess?.injectedPersonaHash && prevSess.injectedPersonaHash !== personaHash);
   const needsPersonaInject = Boolean(
     persona.effectiveText &&
     canInjectTurn &&
-    (needsStartupInject || prevSess?.injectedPersonaHash !== personaHash),
+    (needsStartupInject || compactedSinceLastTurn || prevSess?.injectedPersonaHash !== personaHash),
   );
   const rulesChanged = Boolean(prevSess?.hasInjectedStaticRules && prevSess?.injectedRulesHash !== rulesHash);
-  const needsStaticRules = canInjectTurn && (!prevSess?.hasInjectedStaticRules || needsPersonaInject || needsStartupInject || rulesChanged);
+  const needsStaticRules = canInjectTurn && (!prevSess?.hasInjectedStaticRules || personaChanged || needsStartupInject || rulesChanged);
 
   if (needsStartupInject) {
     ensureXingxiArchive(ROOT);
@@ -218,6 +228,8 @@ function main() {
       hasInjectedStaticRules: canInjectTurn ? true : undefined,
       hasInjectedStartupContext: canInjectTurn ? true : undefined,
       injectedRulesHash: canInjectTurn ? rulesHash : undefined,
+      lastSeenCheckpointCount: canInjectTurn && transcriptInfo.hasTranscript ? transcriptInfo.checkpointCount : undefined,
+      lastSeenCheckpointStepIndex: canInjectTurn && transcriptInfo.hasTranscript ? transcriptInfo.latestCheckpointStepIndex : undefined,
     },
     ROOT,
   );
@@ -285,20 +297,13 @@ function main() {
 
   const sections = [];
 
-  // 1. Project-only Persona — injected on Turn 1 (startup) or when user switches/edits persona mid-conversation
-  if (needsPersonaInject) {
-    sections.push(persona.effectiveText);
-  } else if (needsStartupInject) {
-    sections.push(resolvePrompt('startup.noPersonaFallback', null, ROOT));
-  }
-
-  // 2. Startup Xingxi Memory Card + recent 3 days of diaries + core persistent anchors (once per session on Turn 1)
+  // 1. Startup Xingxi Memory Card + recent 3 days of diaries + wiki catalog (once per session on Turn 1)
   if (needsStartupInject) {
     const startupMem = buildSessionStartupContext(ROOT);
     if (startupMem) sections.push(startupMem);
   }
 
-  // 3. Fish Memory recall (only on genuine human dialogue or nest event, never on speak-up / work / xingxi-pickup)
+  // 2. Fish Memory recall (only on genuine human dialogue or nest event, never on speak-up / work / xingxi-pickup)
   if (cleanHumanInput && (isUserTurn || sourceKind === 'nest-event')) {
     const recalled = recallMemories(cleanHumanInput, {
       root: ROOT,
@@ -308,23 +313,12 @@ function main() {
     if (recalled.rendered) sections.push(recalled.rendered);
   }
 
-  // 4. One-shot Feiyu Mood shift injection
-  const moodInject = consumeMoodInjection({ root: ROOT, consume: true });
-  if (moodInject.inject) {
-    sections.push(moodInject.inject);
-  }
-
-  // 5. Drain Cat Nest UI interactions into conversation turn (silent on ordinary turns when no action pending)
-  const nestCtx = consumePendingNestContext(ROOT, { consume: true });
-  if (nestCtx.text) {
-    sections.push(nestCtx.text);
-  }
-
-  // 6. Startup mood tone guide + static in-conversation rules (injected once on Turn 1, or refreshed on persona / prompt / toggle change)
+  // 3. Compact in-conversation tool reference & status (placed BEFORE Persona so character voice anchors at the end)
   if (needsStartupInject) {
     const moodSnap = getMoodSnapshot({ root: ROOT });
-    const moodGuide = buildSessionMoodGuide(ROOT);
-    if (moodGuide) sections.push(moodGuide);
+    const moodCfg = loadMoodConfig(ROOT);
+    const judgeRule = buildInChatMoodRule(moodCfg);
+    if (judgeRule) sections.push(judgeRule);
     const memRule = buildInChatMemoryRule(ROOT, {
       ownerName: moodSnap.config?.ownerName,
       selfName: moodSnap.config?.selfName,
@@ -367,10 +361,34 @@ function main() {
     if (spStatus) sections.push(spStatus);
   }
 
-  // 7. Situational autonomous-scheduling / self-restraint cue on transitional user turns
+  // 4. One-shot Feiyu Mood shift injection
+  const moodInject = consumeMoodInjection({ root: ROOT, consume: true });
+  if (moodInject.inject) {
+    sections.push(moodInject.inject);
+  }
+
+  // 5. Drain Cat Nest UI interactions into conversation turn (silent on ordinary turns when no action pending)
+  const nestCtx = consumePendingNestContext(ROOT, { consume: true });
+  if (nestCtx.text) {
+    sections.push(nestCtx.text);
+  }
+
+  // 6. Situational autonomous-scheduling / self-restraint cue on transitional user turns
   if (canInjectTurn && isUserTurn && !needsStartupInject && !needsStaticRules) {
     const proactiveCue = buildProactivePlanCue(ROOT, cleanHumanInput, Date.now());
     if (proactiveCue) sections.push(proactiveCue);
+  }
+
+  // 7. Project-only Persona + Live Mood Anchor LAST (closest to the user's message so character voice dominates;
+  //    auto-refreshed on Turn 1, persona switch, or right after CHECKPOINT context compaction).
+  if (needsPersonaInject) {
+    sections.push(persona.effectiveText);
+  } else if (needsStartupInject) {
+    sections.push(resolvePrompt('startup.noPersonaFallback', null, ROOT));
+  }
+  if (needsStartupInject || compactedSinceLastTurn) {
+    const moodAnchor = buildSessionMoodAnchor(ROOT);
+    if (moodAnchor) sections.push(moodAnchor);
   }
 
   if (!sections.length) {
@@ -380,7 +398,7 @@ function main() {
 
   appendLogLine(
     LOG,
-    `PreInvocation ok: sid=${sid} src=${sourceKind} startup=${needsStartupInject ? 1 : 0} persona=${needsPersonaInject ? 1 : 0} rules=${needsStaticRules ? 1 : 0} sections=${sections.length}`,
+    `PreInvocation ok: sid=${sid} src=${sourceKind} startup=${needsStartupInject ? 1 : 0} persona=${needsPersonaInject ? 1 : 0} compacted=${compactedSinceLastTurn ? 1 : 0} rules=${needsStaticRules ? 1 : 0} sections=${sections.length}`,
   );
   writeHookOutput(injectSystemContext(sections.join('\n\n')));
 }

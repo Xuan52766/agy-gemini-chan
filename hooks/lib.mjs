@@ -68,52 +68,78 @@ export function isSidecarInputStep(step) {
  *    `GENERIC` tool output already occurred after the latest turn input).
  */
 export function inspectTranscriptTail(transcriptPath) {
+  const empty = {
+    hasTranscript: false,
+    isMidTurnToolContinuation: false,
+    latestInputText: '',
+    latestInputStepIndex: -1,
+    isSidecarInput: false,
+    checkpointCount: 0,
+    latestCheckpointStepIndex: -1,
+  };
   if (!transcriptPath || typeof transcriptPath !== 'string') {
-    return {
-      hasTranscript: false,
-      isMidTurnToolContinuation: false,
-      latestInputText: '',
-      latestInputStepIndex: -1,
-      isSidecarInput: false,
-    };
+    return empty;
   }
   try {
     const raw = readFileSync(transcriptPath, { encoding: 'utf-8' });
     const lines = raw.split(/\r?\n/).filter(Boolean);
+    let checkpointCount = 0;
+    let latestCheckpointStepIndex = -1;
     let sawPlannerOrToolAfterInput = false;
+    let foundInput = null;
+
     for (let i = lines.length - 1; i >= 0; i--) {
       let step;
       try { step = JSON.parse(lines[i]); } catch { continue; }
       const type = step?.type;
-      if (!type || type === 'CHECKPOINT' || type === 'EPHEMERAL_MESSAGE') continue;
+      if (!type || type === 'EPHEMERAL_MESSAGE') continue;
+
+      if (type === 'CHECKPOINT') {
+        checkpointCount++;
+        const cpIdx = Number.isFinite(Number(step.step_index)) ? Number(step.step_index) : i;
+        if (cpIdx > latestCheckpointStepIndex) latestCheckpointStepIndex = cpIdx;
+        continue;
+      }
+
+      if (foundInput) continue;
       if (type === 'SYSTEM_MESSAGE' && !isSidecarInputStep(step)) continue;
 
       if (type === 'USER_INPUT' && typeof step.content === 'string') {
         const cleaned = stripAntigravityWrappers(step.content);
         if (cleaned) {
-          return {
+          foundInput = {
             hasTranscript: true,
             isMidTurnToolContinuation: sawPlannerOrToolAfterInput,
             latestInputText: cleaned,
             latestInputStepIndex: Number.isFinite(Number(step.step_index)) ? Number(step.step_index) : i,
             isSidecarInput: false,
           };
+          continue;
         }
       }
 
       if (isSidecarInputStep(step)) {
-        return {
+        foundInput = {
           hasTranscript: true,
           isMidTurnToolContinuation: sawPlannerOrToolAfterInput,
           latestInputText: unwrapSidecarSystemEnvelope(step.content),
           latestInputStepIndex: Number.isFinite(Number(step.step_index)) ? Number(step.step_index) : i,
           isSidecarInput: true,
         };
+        continue;
       }
 
       if (type === 'PLANNER_RESPONSE' || type === 'GENERIC') {
         sawPlannerOrToolAfterInput = true;
       }
+    }
+
+    if (foundInput) {
+      return {
+        ...foundInput,
+        checkpointCount,
+        latestCheckpointStepIndex,
+      };
     }
     return {
       hasTranscript: lines.length > 0,
@@ -121,15 +147,11 @@ export function inspectTranscriptTail(transcriptPath) {
       latestInputText: '',
       latestInputStepIndex: -1,
       isSidecarInput: false,
+      checkpointCount,
+      latestCheckpointStepIndex,
     };
   } catch {
-    return {
-      hasTranscript: false,
-      isMidTurnToolContinuation: false,
-      latestInputText: '',
-      latestInputStepIndex: -1,
-      isSidecarInput: false,
-    };
+    return empty;
   }
 }
 

@@ -144,27 +144,17 @@ export const DEFAULT_SPEAK_UP_CONFIG = {
 
 export function buildDefaultSpeakUpRulePrompt(cfg = DEFAULT_SPEAK_UP_CONFIG) {
   const tendency = ['high', 'normal', 'low'].includes(cfg?.scheduleTendency) ? cfg.scheduleTendency : 'high';
-  const tendencyBlock = tendency === 'high'
-    ? [
-        '- **積極使用時刻表**：對方準備去吃飯、洗澡、出門、忙別的事或聊到稍後有後續時，順手呼叫 `speak_up_plan` 排一筆 `kind:"autonomous"`（可附 `jitterMin:10~20` 波動）。睡前約叫醒可順帶 `"silenceUntilTrigger":true`；覺得他在忙或沒空回時直接呼叫 `silence`，把安靜空間留給他。',
-      ]
+  const tendencyLine = tendency === 'high'
+    ? '對方要去吃飯、洗澡、出門、忙別的事或聊到稍後有後續時，順手排一筆 `kind:"autonomous"`（可附 `jitterMin:10~20`）；睡前約叫醒可加 `silenceUntilTrigger:true`，覺得他正忙就設 `silence`。'
     : tendency === 'normal'
-      ? [
-          '- 對方約定提醒或你有明確想之後再聊的事時用 `speak_up_plan` 排入（`autonomous` 若在活躍對話 {{activeGapMin}} 分鐘內會自動順延）；想先安靜留白時用 `silence`／`"silenceUntilTrigger":true`。',
-        ]
-      : [
-          '- 在對方明確開口約提醒或請你暫停打擾時呼叫 `speak_up_plan`（`schedule` / `silence`）。',
-        ];
+      ? '對方約提醒或之後想再關心時再排入；想先安靜留白就設 `silence`。'
+      : '僅在對方明確要求提醒或勿擾時排入 `schedule` / `silence`。';
 
   return [
-    '【貓窩主動搭話與排程（使用 `speak_up_plan`，勿用系統內建 `schedule`）】',
-    '在 `gemini_cat` 裡約時間、定節律或設定勿擾，請透過 MCP `call_mcp_tool`（Server: `"gemini-cat_companion"`, Tool: `"speak_up_plan"`）：',
-    '- 單次預約：`{"action":"schedule","kind":"reminder"|"autonomous","delayMinutes":45,"jitterMin":10,"label":"短標題","thought":"想說的事"}`（可用 `"at":"14:30"`；睡醒提醒可加 `"silenceUntilTrigger":true`）。',
-    '- 一串時刻：`{"action":"schedule_batch","plans":[{"at":"15:00","kind":"reminder","label":"提醒","thought":"..."},{"at":"22:30","kind":"autonomous","jitterMin":15,"thought":"..."}]}`。',
-    '- 固定波動節律：`{"action":"add_routine","timeHHMM":"12:30","jitterMin":20,"days":[1,2,3,4,5],"label":"午間問候","thought":"順口聊聊"}`。',
-    '- 自主勿擾：`{"action":"silence","until":"09:30","reason":"先去休息一下"}`（或 `"delayMinutes":120`）；解除 `"clear_silence"`；查刪設 `"list"` / `"remove"` / `"set_config"`。',
-    ...tendencyBlock,
-    '- `autonomous` 會自動避開活躍聊天（{{activeGapMin}} 分鐘內）；正文保持自然對話，別提工具名稱。',
+    '【貓窩主動搭話排程（用 `speak_up_plan`，勿用系統內建 `schedule`）】',
+    '- 常用 `action`：`schedule` / `schedule_batch` / `add_routine` / `silence` / `clear_silence` / `list` / `remove`。',
+    '- 關鍵欄位：`kind`（`reminder`｜`autonomous`）、`delayMinutes` 或 `at`（`"HH:MM"`）、`jitterMin`、`label`、`thought`、`silenceUntilTrigger`；勿擾用 `until` 或 `delayMinutes` + `reason`；固定節律用 `timeHHMM`、`days`。',
+    `- ${tendencyLine}（\`autonomous\` 自動避開活躍對話 {{activeGapMin}} 分鐘內；正文自然聊天，不提工具、數值或寫檔動作。）`,
   ].join('\n');
 }
 

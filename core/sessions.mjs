@@ -73,6 +73,8 @@ export function registerProjectConversation(
     hasInjectedStartupContext = undefined,
     injectedRulesHash = undefined,
     consumeSidecarDispatchId = '',
+    lastSeenCheckpointCount = undefined,
+    lastSeenCheckpointStepIndex = undefined,
   } = {},
   root = getProjectRoot(),
 ) {
@@ -105,6 +107,8 @@ export function registerProjectConversation(
         hasInjectedStaticRules: Boolean(hasInjectedStaticRules),
         hasInjectedStartupContext: Boolean(hasInjectedStartupContext),
         injectedRulesHash: typeof injectedRulesHash === 'string' ? injectedRulesHash : '',
+        lastSeenCheckpointCount: Number.isFinite(lastSeenCheckpointCount) ? lastSeenCheckpointCount : 0,
+        lastSeenCheckpointStepIndex: Number.isFinite(lastSeenCheckpointStepIndex) ? lastSeenCheckpointStepIndex : -1,
         transcriptPath: transcriptPath || '',
         modelName: modelName || '',
         pendingSidecarDispatches: [],
@@ -130,6 +134,8 @@ export function registerProjectConversation(
       if (typeof hasInjectedStaticRules === 'boolean') entry.hasInjectedStaticRules = hasInjectedStaticRules;
       if (typeof hasInjectedStartupContext === 'boolean') entry.hasInjectedStartupContext = hasInjectedStartupContext;
       if (typeof injectedRulesHash === 'string') entry.injectedRulesHash = injectedRulesHash;
+      if (Number.isFinite(lastSeenCheckpointCount)) entry.lastSeenCheckpointCount = lastSeenCheckpointCount;
+      if (Number.isFinite(lastSeenCheckpointStepIndex)) entry.lastSeenCheckpointStepIndex = lastSeenCheckpointStepIndex;
       let pending = prunePendingSidecarDispatches(entry.pendingSidecarDispatches, now);
       if (consumeSidecarDispatchId) {
         pending = pending.filter((item) => item.id !== consumeSidecarDispatchId);

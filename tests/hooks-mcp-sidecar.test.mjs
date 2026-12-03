@@ -1992,3 +1992,115 @@ test('core/backup.mjs + POST /api/backup/export produce valid redacted UTF-8 ZIP
     rmSync(tempBase, { recursive: true, force: true });
   }
 });
+
+test('Turn 1 anchors Persona + Mood last after slim tool rules, and CHECKPOINT compaction auto-refreshes Persona + Mood only', () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'gemini-cat-compact-persona-'));
+  const transcriptPath = join(dataDir, 'transcript.jsonl');
+  const prevDataDir = process.env.GEMINI_CAT_DATA_DIR;
+  try {
+    process.env.GEMINI_CAT_DATA_DIR = dataDir;
+    const env = { GEMINI_CAT_DATA_DIR: dataDir };
+    const sid = 'conv-compact-1';
+
+    mutatePersona('create', { name: '溫暖活人感測試人設', text: 'UNIQUE_PERSONA_SOUL_BLOCK', activate: true }, REPO_ROOT);
+    appendToChapter(5, '- 喜歡一起吃宵夜', REPO_ROOT);
+
+    // Turn 1: Persona + Live Mood Anchor must appear AFTER Xingxi memory card & tool rules
+    writeFileSync(
+      transcriptPath,
+      JSON.stringify({ step_index: 1, type: 'USER_INPUT', content: '<USER_REQUEST>\n嗨嗨回來囉\n</USER_REQUEST>' }) + '\n',
+      'utf-8',
+    );
+    const turn1 = runHook('hooks/pre-invocation.mjs', {
+      conversationId: sid,
+      workspacePaths: [REPO_ROOT],
+      cwd: REPO_ROOT,
+      transcriptPath,
+      invocationNum: 1,
+      initialNumSteps: 1,
+      lastUserInput: '<USER_REQUEST>\n嗨嗨回來囉\n</USER_REQUEST>',
+    }, env);
+    const turn1Msg = turn1.injectSteps?.[0]?.systemMessage?.systemMessage || '';
+    const cardPos = turn1Msg.indexOf('喜歡一起吃宵夜');
+    const spRulePos = turn1Msg.indexOf('speak_up_plan');
+    const personaPos = turn1Msg.indexOf('UNIQUE_PERSONA_SOUL_BLOCK');
+    const moodAnchorPos = turn1Msg.indexOf('【此刻心情基底】');
+    assert.ok(cardPos >= 0 && spRulePos > cardPos, 'Tool rules should follow Xingxi memory card');
+    assert.ok(personaPos > spRulePos, 'Persona must sit AFTER tool rules so character voice dominates');
+    assert.ok(moodAnchorPos > personaPos, 'Live mood anchor must sit right after Persona at the very end');
+
+    // Ordinary Turn 2 without compaction: zero Persona / zero static rules
+    writeFileSync(
+      transcriptPath,
+      [
+        JSON.stringify({ step_index: 1, type: 'USER_INPUT', content: '<USER_REQUEST>\n嗨嗨回來囉\n</USER_REQUEST>' }),
+        JSON.stringify({ step_index: 2, type: 'PLANNER_RESPONSE', content: '歡迎回來呀！' }),
+        JSON.stringify({ step_index: 3, type: 'USER_INPUT', content: '<USER_REQUEST>\n普通閒聊一句\n</USER_REQUEST>' }),
+      ].join('\n') + '\n',
+      'utf-8',
+    );
+    const turn2 = runHook('hooks/pre-invocation.mjs', {
+      conversationId: sid,
+      workspacePaths: [REPO_ROOT],
+      cwd: REPO_ROOT,
+      transcriptPath,
+      invocationNum: 1,
+      initialNumSteps: 3,
+      lastUserInput: '<USER_REQUEST>\n普通閒聊一句\n</USER_REQUEST>',
+    }, env);
+    assert.deepEqual(turn2, {}, 'Ordinary non-compacted turn should not re-inject Persona or rules');
+
+    // Turn 3 right after CHECKPOINT context compaction: auto-refreshes Persona + Mood Anchor ONLY (no static tool rules dump!)
+    writeFileSync(
+      transcriptPath,
+      [
+        JSON.stringify({ step_index: 1, type: 'USER_INPUT', content: '<USER_REQUEST>\n嗨嗨回來囉\n</USER_REQUEST>' }),
+        JSON.stringify({ step_index: 2, type: 'PLANNER_RESPONSE', content: '歡迎回來呀！' }),
+        JSON.stringify({ step_index: 3, type: 'USER_INPUT', content: '<USER_REQUEST>\n普通閒聊一句\n</USER_REQUEST>' }),
+        JSON.stringify({ step_index: 4, type: 'PLANNER_RESPONSE', content: '嗯嗯！' }),
+        JSON.stringify({ step_index: 5, type: 'CHECKPOINT', content: 'compacted summary' }),
+        JSON.stringify({ step_index: 6, type: 'USER_INPUT', content: '<USER_REQUEST>\n壓縮後繼續聊\n</USER_REQUEST>' }),
+      ].join('\n') + '\n',
+      'utf-8',
+    );
+    const turn3 = runHook('hooks/pre-invocation.mjs', {
+      conversationId: sid,
+      workspacePaths: [REPO_ROOT],
+      cwd: REPO_ROOT,
+      transcriptPath,
+      invocationNum: 1,
+      initialNumSteps: 6,
+      lastUserInput: '<USER_REQUEST>\n壓縮後繼續聊\n</USER_REQUEST>',
+    }, env);
+    const turn3Msg = turn3.injectSteps?.[0]?.systemMessage?.systemMessage || '';
+    assert.match(turn3Msg, /UNIQUE_PERSONA_SOUL_BLOCK/, 'Post-compaction turn must restore verbatim Persona');
+    assert.match(turn3Msg, /【此刻心情基底】/, 'Post-compaction turn must restore live mood anchor');
+    assert.doesNotMatch(turn3Msg, /對話內長期記憶提醒|貓窩主動搭話排程/, 'Post-compaction turn should not dump static tool manual');
+
+    // Turn 4 with no new CHECKPOINT: stays quiet again
+    writeFileSync(
+      transcriptPath,
+      [
+        JSON.stringify({ step_index: 5, type: 'CHECKPOINT', content: 'compacted summary' }),
+        JSON.stringify({ step_index: 6, type: 'USER_INPUT', content: '<USER_REQUEST>\n壓縮後繼續聊\n</USER_REQUEST>' }),
+        JSON.stringify({ step_index: 7, type: 'PLANNER_RESPONSE', content: '我在喔！' }),
+        JSON.stringify({ step_index: 8, type: 'USER_INPUT', content: '<USER_REQUEST>\n再聊一句\n</USER_REQUEST>' }),
+      ].join('\n') + '\n',
+      'utf-8',
+    );
+    const turn4 = runHook('hooks/pre-invocation.mjs', {
+      conversationId: sid,
+      workspacePaths: [REPO_ROOT],
+      cwd: REPO_ROOT,
+      transcriptPath,
+      invocationNum: 1,
+      initialNumSteps: 8,
+      lastUserInput: '<USER_REQUEST>\n再聊一句\n</USER_REQUEST>',
+    }, env);
+    assert.deepEqual(turn4, {}, 'Subsequent turn without a new CHECKPOINT must not re-inject Persona again');
+  } finally {
+    if (prevDataDir === undefined) delete process.env.GEMINI_CAT_DATA_DIR;
+    else process.env.GEMINI_CAT_DATA_DIR = prevDataDir;
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});

@@ -96,16 +96,16 @@ export const DEFAULT_MOOD_CONFIG = {
 };
 
 export function buildDefaultMoodRulePrompt(cfg = DEFAULT_MOOD_CONFIG) {
-  const owner = cfg?.ownerName || '主人';
   const selfName = cfg?.selfName || 'Gemini-chan';
   const selfPronoun = cfg?.selfPronoun || '我';
   const thoughtActive = cfg?.innerThoughtEnabled !== false;
-  const thoughtPart = thoughtActive
-    ? `\n- 只要這輪心裡有感觸、小得意、心疼、替對方掛心、睏意或沒直接說出口的吐槽，請順手填寫 \`innerThought\`（用「${selfPronoun}」第一人稱、貼合${selfName}人設口氣寫真實心裡話；只顯示於貓窩心情小劇場卡片，絕對不要印進聊天回覆），即使 \`moodDelta\` 為 \`0\` 也能單獨留下內心想法。`
+  const fields = thoughtActive
+    ? 'subject("owner"|"self"), moodDelta(-10..10), dims({happy,calm,sweet,heartache,worry,sad,jealous,angry}), reason, innerThought'
+    : 'subject("owner"|"self"), moodDelta(-10..10), dims({happy,calm,sweet,heartache,worry,sad,jealous,angry}), reason';
+  const thoughtNote = thoughtActive
+    ? `；心裡有感觸、小得意、心疼、掛心或沒直接說出口的吐槽，就用「${selfPronoun}」貼合${selfName}口氣順手寫進 \`innerThought\`（即使 \`moodDelta\` 為 \`0\` 也能單獨記錄，只顯示於貓窩卡片）`
     : '';
-  return `【對話內心情自評與內心小劇場（免外部 API）】透過 MCP \`call_mcp_tool\`（Server: \`"gemini-cat_companion"\`, Tool: \`"mood_update"\`）安靜記錄你的心情波動與內心想法：
-- 參數格式：\`{"subject":"owner"|"self","moodDelta":-10..10,"dims":{"happy":0,"calm":0,"sweet":0,"heartache":0,"worry":0,"sad":0,"jealous":0,"angry":0},"reason":"過去式簡短原因"${thoughtActive ? ',"innerThought":"第一人稱真實心裡獨白"' : ''}}\`${thoughtPart}
-- 純技術除錯、極短無感應聲或聊外人八卦（\`other\`）可省略不叫（背景 Stop 鉤子僅做基礎數值兜底，不會寫內心獨白）；回覆正文嚴禁提到數值、工具名稱或動作旁白。`;
+  return `【對話內心情自評】有真實情緒起伏時安靜呼叫 \`mood_update\`（MCP \`gemini-cat_companion\`；欄位：${fields}）${thoughtNote}；純技術除錯、極短無感應聲或聊外人（\`other\`）可略過。`;
 }
 
 function configPath(root) {
@@ -555,28 +555,38 @@ export function buildInChatMoodRule(cfg) {
   });
 }
 
-export function buildSessionMoodGuide(root, now = Date.now()) {
+/**
+ * Pure emotional mood anchor (`【此刻心情基底】...`, zero tool syntax) designed to sit
+ * right next to the Persona at the tail of Turn 1 or post-compaction re-injections.
+ */
+export function buildSessionMoodAnchor(root, now = Date.now()) {
   const cfg = loadMoodConfig(root);
   if (!cfg.enabled) return '';
   const state = loadMoodState({ root, now, persist: false });
   const score = Math.round(state.mood);
   const label = moodLabel(score);
   const top = topDims(state, 2).map((d) => `${d.label}(${Math.round(d.v)})`).join('、');
-  const lines = [
-    resolvePrompt(
-      'mood.sessionGuide',
-      {
-        score,
-        label,
-        topDims: top,
-        topDimsTag: top ? `｜${top}` : '',
-        lastReason: state.lastReason || '',
-        lastReasonTag: state.lastReason ? `｜最近緣由：${state.lastReason}` : '',
-        ownerName: cfg.ownerName || '主人',
-      },
-      root,
-    ),
-  ];
+  return resolvePrompt(
+    'mood.sessionGuide',
+    {
+      score,
+      label,
+      topDims: top,
+      topDimsTag: top ? `｜${top}` : '',
+      lastReason: state.lastReason || '',
+      lastReasonTag: state.lastReason ? `｜最近緣由：${state.lastReason}` : '',
+      ownerName: cfg.ownerName || '主人',
+    },
+    root,
+  );
+}
+
+export function buildSessionMoodGuide(root, now = Date.now()) {
+  const cfg = loadMoodConfig(root);
+  if (!cfg.enabled) return '';
+  const lines = [];
+  const anchor = buildSessionMoodAnchor(root, now);
+  if (anchor) lines.push(anchor);
   const rule = buildInChatMoodRule(cfg);
   if (rule) lines.push(rule);
   return lines.join('\n');
