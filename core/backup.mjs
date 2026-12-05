@@ -24,7 +24,9 @@ const SKIP_DIR_NAMES = new Set(['dict', '.venv', '_備份', '_备份', 'backup',
 
 function shouldSkipBackupFile(name) {
   return (
-    name.endsWith('.lock')
+    name === '.env'
+    || name.startsWith('.env.')
+    || name.endsWith('.lock')
     || name.endsWith('.log')
     || name.endsWith('.tmp')
     || /\.tmp-[A-Za-z0-9_-]+$/.test(name)
