@@ -136,7 +136,7 @@ export const DEFAULT_SPEAK_UP_CONFIG = {
   farFactor: 1.5,
   cooldownMin: 20,
   triggerPrompt:
-    '晃過來瞄一眼。想到什麼好玩的、想吐槽的事，或單純冒個泡就隨手丟一兩句。',
+    '隨手找對方講一句具體想聊或想吐槽的事；直接開口說，不要講「冒個泡／偷瞄一眼」，也不要硬拆兩段或硬補反問。',
   inChatRulePrompt: '',
   followUpHintPrompt: '',
   freshBrowse: { ...DEFAULT_FRESH_BROWSE_CONFIG },

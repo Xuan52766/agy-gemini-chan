@@ -48,7 +48,7 @@ export const CENTRAL_PROMPT_DEFS = [
     hint: '開新對話第 1 輪帶入目前大心情與 8 維情緒的語氣引導。',
     vars: ['score', 'label', 'topDims', 'topDimsTag', 'lastReason', 'lastReasonTag', 'ownerName'],
     defaultText:
-      '【此刻心情基底】{{score}}/100（{{label}}{{topDimsTag}}）{{lastReasonTag}}\n讓這份心情自然滲進說話的溫度與節奏裡（開心時輕快主動，低落、心疼或掛心時放軟聲音或帶點牽掛），別把分數念出來。',
+      '【此刻心情基底】{{score}}/100（{{label}}{{topDimsTag}}）{{lastReasonTag}}\n讓這份心情自然反映在態度與節奏裡（不必刻意裝嗨或演溫柔），別把分數念出來。',
   },
   {
     key: 'nest.startupStatusLine',
@@ -136,7 +136,7 @@ export const CENTRAL_PROMPT_DEFS = [
     label: '側邊欄互動帶入結尾提示',
     hint: '清醒時把側邊欄暫存的摸頭／小魚乾／小紙條帶進對話的結尾引導。',
     vars: [],
-    defaultText: '（帶著這份貓窩互動的心情自然接著聊就好，不用把系統字眼唸出來。）',
+    defaultText: '[系統情境] 帶著這份貓窩互動的心情直接開口聊就好，不用逐項覆述互動動作、不必為此另起一段，也別唸出系統字眼。',
   },
   {
     key: 'nest.sleepRule',
@@ -165,7 +165,7 @@ export const CENTRAL_PROMPT_DEFS = [
     label: '小紙條直傳（清醒中）',
     hint: '在側邊欄小紙條點「傳對話」且貓貓清醒時送進對話的包裝句（系統前綴會自動保留）。',
     vars: ['note'],
-    defaultText: '（主人在側邊欄貓窩遞來一張小紙條，並點擊了直接傳送）「{{note}}」',
+    defaultText: '[系統情境] 主人在側邊欄貓窩遞來一張小紙條並點擊直接傳送：「{{note}}」',
   },
   {
     key: 'nest.directWhisperSleep',
@@ -175,7 +175,7 @@ export const CENTRAL_PROMPT_DEFS = [
     hint: '在側邊欄小紙條點「傳對話」但貓貓仍在睡覺時送進對話的包裝句。',
     vars: ['note'],
     defaultText:
-      '（你目前還在軟墊上睡覺、還沒被叫醒，主人趁你打盹把一張小紙條壓在你枕邊並推了你一下：「{{note}}」；請只用半夢半醒、含糊困倦的一兩句夢囈簡短回應，不要寫 *動作* 或 （動作旁白）～）',
+      '[系統情境] 你目前還在軟墊上睡覺、還沒被叫醒，主人趁你打盹把小紙條壓在枕邊並推了你一下：「{{note}}」；只用半夢半醒、含糊困倦的一兩句夢囈簡短回應，不要寫 *動作* 或全形括號旁白。',
   },
   {
     key: 'nest.directCare',
@@ -184,7 +184,7 @@ export const CENTRAL_PROMPT_DEFS = [
     label: '照護互動直推（清醒中）',
     hint: '開啟「互動即時推入對話」後，清醒時點摸頭／小魚乾／逗貓棒／貼貼所送出的訊息。',
     vars: ['actionLabel'],
-    defaultText: '（主人在側邊欄貓窩點了「{{actionLabel}}」陪你一下，順著當下氣氛自然應一兩句就好～）',
+    defaultText: '[系統情境] 主人在側邊欄貓窩點了「{{actionLabel}}」陪你一下，順著當下氣氛直接自然應一兩句就好，不用覆述動作。',
   },
   {
     key: 'nest.directCareSleep',
@@ -194,7 +194,7 @@ export const CENTRAL_PROMPT_DEFS = [
     hint: '開啟「互動即時推入對話」後，睡覺中點摸頭或貼貼所送出的訊息。',
     vars: ['actionLabel'],
     defaultText:
-      '（你此刻正在貓窩軟墊上閉著眼熟睡中、還沒被叫醒，主人在側邊欄輕輕對你進行了「{{actionLabel}}」互動；請務必以半夢半醒、帶著濃濃睡意的小聲夢囈簡短應一兩句就好，切勿表現得像已經完全清醒，也不要寫 *動作* 或 （動作旁白）～）',
+      '[系統情境] 你此刻正在貓窩軟墊上閉著眼熟睡中、還沒被叫醒，主人在側邊欄輕輕進行了「{{actionLabel}}」互動；請用半夢半醒、帶著睡意的小聲夢囈簡短應一兩句就好，不要表現得像完全清醒，也不要寫 *動作* 或全形括號旁白。',
   },
   {
     key: 'nest.directSleep',
@@ -204,7 +204,7 @@ export const CENTRAL_PROMPT_DEFS = [
     hint: '點「打盹」讓貓貓入睡並同步推入對話時送出的情境句。',
     vars: [],
     defaultText:
-      '（主人在側邊欄貓窩替你「蓋小被子休息」，你現在正閉上眼睛準備入睡；只用一句短短帶著濃厚睡意的晚安或咕噥回應，不要打開新話題，也不要寫 *動作* 或 （動作旁白），說完就會睡著～）',
+      '[系統情境] 主人在側邊欄貓窩替你「蓋小被子休息」，你正閉上眼睛準備入睡；只用一句短短帶著睡意的晚安或咕噥回應，不要打開新話題，也不要寫 *動作* 或全形括號旁白。',
   },
   {
     key: 'nest.directWake',
@@ -214,7 +214,7 @@ export const CENTRAL_PROMPT_DEFS = [
     hint: '點「叫醒她」並同步推入對話時送出的情境句。',
     vars: [],
     defaultText:
-      '（主人在側邊欄貓窩輕輕拍了拍你，把正在打盹的你「叫醒」了；你剛剛才睜開眼睛醒過來，請直接用自然口語回應主人，不要寫 *動作* 或 （動作旁白）～）',
+      '[系統情境] 主人在側邊欄貓窩輕輕拍了拍你，把正在打盹的你「叫醒」了；你剛睜開眼睛醒過來，直接用自然口語回應，不要寫 *動作* 或全形括號旁白。',
   },
   {
     key: 'nest.directFeedWake',
@@ -224,7 +224,7 @@ export const CENTRAL_PROMPT_DEFS = [
     hint: '貓貓打盹時點「小魚乾」把她香醒並同步推入對話時送出的情境句。',
     vars: [],
     defaultText:
-      '（原本還在軟墊打盹的你，被主人在側邊欄遞來的「小魚乾」香味香醒並一口吃掉了；請以剛被美食叫醒的自然口語回應主人，不要寫 *動作* 或 （動作旁白）～）',
+      '[系統情境] 原本還在軟墊打盹的你，被主人在側邊欄遞來的「小魚乾」香味香醒並一口吃掉了；以剛被美食叫醒的自然口語回應，不要寫 *動作* 或全形括號旁白。',
   },
 
   // ---------- speakup ----------
@@ -235,7 +235,7 @@ export const CENTRAL_PROMPT_DEFS = [
     label: '主動搭話外殼開場引導',
     hint: '任何主動搭話（擲骰／預約／節律）觸發時，包在外殼最前方的內心念頭引導。',
     vars: [],
-    defaultText: '（這是你自己心裡冒出的念頭，順著它自然開口或處理就行。）',
+    defaultText: '[系統情境] 這是你自己心裡冒出的念頭，直接自然開口講重點即可。',
   },
   {
     key: 'speakUp.wokeFromSleepNote',
@@ -255,7 +255,7 @@ export const CENTRAL_PROMPT_DEFS = [
     hint: '連續 2 則以上主動搭話尚未收到回覆時，提醒貓貓考慮設勿擾以免打擾。',
     vars: ['unansweredCount'],
     defaultText:
-      '（註：這是連續第 {{unansweredCount}} 則未獲回覆的搭話；若覺得他多半還在睡或在忙，呼叫 `speak_up_plan` 的 `silence` 保持安靜就好。）',
+      '[系統情境] 這是連續第 {{unansweredCount}} 則未獲回覆的搭話；若覺得他多半還在睡或在忙，呼叫 `speak_up_plan` 的 `silence` 保持安靜即可。正文切勿把整句包在括號裡演旁白，也別提及額度或系統字眼。',
   },
   {
     key: 'speakUp.freshBrowseHeader',

@@ -511,9 +511,9 @@ export function renderMoodLine(state, cfg, now = Date.now(), root = getProjectRo
   const score = Math.round(state.mood);
   const label = moodLabel(score);
   const toneGuide = score >= 80
-    ? '此刻心情明亮歡喜，回覆語氣可自然更輕快、主動貼近、帶點雀躍。'
+    ? '此刻心情不錯，說話輕鬆自然即可（不必刻意堆驚嘆號或裝嗨）。'
     : score >= 62
-      ? '此刻心裡鬆軟順心，保持自然溫暖的語氣回應即可。'
+      ? '此刻心情平穩順心，照平常熟人口吻自然聊天即可。'
       : score >= 42
         ? '此刻心裡算平靜但沒那麼亢奮，語氣稍微收斂沉穩些。'
         : score >= 25
