@@ -3915,9 +3915,9 @@
   });
   bindPromptReset('btn-sp-reset-prompt', {
     apiUrl: '/api/speak-up/config',
-    payloadFn: () => ({ triggerPrompt: state.snap?.speakUp?.defaultTriggerPrompt || '晃過來瞄一眼。想到什麼好玩的、想吐槽的事，或單純冒個泡就隨手丟一兩句。' }),
+    payloadFn: () => ({ triggerPrompt: state.snap?.speakUp?.defaultTriggerPrompt || '隨手找對方講一句具體想聊或想吐槽的事；直接開口說，不要講「冒個泡／偷瞄一眼」，也不要硬拆兩段或硬補反問。' }),
     textareaId: 'sp-prompt',
-    getDefaultFn: (s) => s?.speakUp?.defaultTriggerPrompt || '晃過來瞄一眼。想到什麼好玩的、想吐槽的事，或單純冒個泡就隨手丟一兩句。',
+    getDefaultFn: (s) => s?.speakUp?.defaultTriggerPrompt || '隨手找對方講一句具體想聊或想吐槽的事；直接開口說，不要講「冒個泡／偷瞄一眼」，也不要硬拆兩段或硬補反問。',
     msgId: 'sp-save-msg',
   });
   bindPromptReset('btn-sp-reset-followup', {
