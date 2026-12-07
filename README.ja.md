@@ -7,7 +7,7 @@
     <a href="https://github.com/Xuan52766/agy-gemini-chan/releases"><img src="https://img.shields.io/badge/version-v1.7.0-blue" alt="Version v1.7.0" /></a>
     <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen" alt="Node >= 20.0.0" />
     <img src="https://img.shields.io/badge/dependencies-0-success" alt="Zero Dependencies" />
-    <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Yuuyuko--uu%201.2-informational" alt="License Yuuyuko-uu 1.2" /></a>
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Attribution--ShareAlike-informational" alt="License Attribution Share-Alike" /></a>
   </p>
 
   <p>
@@ -25,7 +25,7 @@
   </p>
 </div>
 
-> **派生表記**：本プロジェクトは **Yuuyuko-uu** 氏による [`dsh-fish-memory`](https://github.com/Yuuyuko-uu/dsh-fish-memory)、[`dsh-feiyu-mood`](https://github.com/Yuuyuko-uu/dsh-feiyu-mood)、[`dsh-xingxi`](https://github.com/Yuuyuko-uu/dsh-xingxi)、[`dsh-speak-up`](https://github.com/Yuuyuko-uu/dsh-speak-up) を基に、[Yuuyuko-uu プラグインライセンス 1.2](./LICENSE) に準拠して公開派生したものです。あわせて huaizhuanghub 氏の [`dsh-persona-dafeiyu`](https://www.npmjs.com/package/dsh-persona-dafeiyu)（MIT）、[`jieba`](https://github.com/fxsjy/jieba) 辞書（MIT）を統合し、chenkezhen480 氏の [`dsh-world`](https://github.com/chenkezhen480/dsh-world)（MIT）の設計を参考にしています。移植・改変の詳細は[謝辞とライセンス](#謝辞とライセンス)をご覧ください。
+> **派生表記**：本プロジェクトは **Yuuyuko-uu** 氏による [`dsh-fish-memory`](https://github.com/Yuuyuko-uu/dsh-fish-memory)、[`dsh-feiyu-mood`](https://github.com/Yuuyuko-uu/dsh-feiyu-mood)、[`dsh-xingxi`](https://github.com/Yuuyuko-uu/dsh-xingxi)、[`dsh-speak-up`](https://github.com/Yuuyuko-uu/dsh-speak-up) を基に、[Yuuyuko-uu プラグインライセンス 1.2](./licenses/LICENSE-Yuuyuko-uu) に準拠して公開派生したものです。あわせて huaizhuanghub 氏の [`dsh-persona-dafeiyu`](https://www.npmjs.com/package/dsh-persona-dafeiyu)（MIT）、[`jieba`](https://github.com/fxsjy/jieba) 辞書（MIT）を統合し、chenkezhen480 氏の [`dsh-world`](https://github.com/chenkezhen480/dsh-world)（MIT）の設計を参考にしています。移植・改変の詳細は[謝辞とライセンス](#謝辞とライセンス)をご覧ください。
 
 <p align="center">
   <img src="./docs/screenshot-nest.jpg" width="48%" alt="Gemini-chan の猫ハウス：気分・絆・お世話インタラクション" />
@@ -178,14 +178,14 @@ flowchart LR
 
 ## 謝辞とライセンス
 
-本プロジェクトは **[Yuuyuko-uu プラグインライセンス 1.2](./LICENSE)**（旧 `dsh-xingxi` は `1.1` 条項を併記）の下で公開派生しています。本リポジトリの移植改変および新規追加モジュールの著作権は `Copyright (c) 2026 Xuan52766` に帰属し、同一ライセンスで公開されます（詳細は [NOTICE](./NOTICE) を参照）。
+本プロジェクトは **[LICENSE](./LICENSE)**（上流の **[Yuuyuko-uu プラグインライセンス 1.2](./licenses/LICENSE-Yuuyuko-uu)** 原文を無改変で保持し、旧 `dsh-xingxi` の `1.1` 条項を併記）の下で公開派生しています。本リポジトリの移植改変および新規追加モジュールの著作権は `Copyright (c) 2026 Xuan52766` に帰属します（詳細は [NOTICE](./NOTICE) を参照）。
 
 | 上流コンポーネント | 作者 | リポジトリ / パッケージ | 準拠バージョン / ライセンス |
 | :--- | :--- | :--- | :--- |
-| 長期記憶 | Yuuyuko-uu | [`Yuuyuko-uu/dsh-fish-memory`](https://github.com/Yuuyuko-uu/dsh-fish-memory) | `v1.6.3` · [Yuuyuko-uu 1.2](./LICENSE) |
-| 感情エンジン | Yuuyuko-uu | [`Yuuyuko-uu/dsh-feiyu-mood`](https://github.com/Yuuyuko-uu/dsh-feiyu-mood) | `v0.9.6` · [Yuuyuko-uu 1.2](./LICENSE) |
+| 長期記憶 | Yuuyuko-uu | [`Yuuyuko-uu/dsh-fish-memory`](https://github.com/Yuuyuko-uu/dsh-fish-memory) | `v1.6.3` · [Yuuyuko-uu 1.2](./licenses/LICENSE-Yuuyuko-uu) |
+| 感情エンジン | Yuuyuko-uu | [`Yuuyuko-uu/dsh-feiyu-mood`](https://github.com/Yuuyuko-uu/dsh-feiyu-mood) | `v0.9.6` · [Yuuyuko-uu 1.2](./licenses/LICENSE-Yuuyuko-uu) |
 | 星汐・3D 星図 | Yuuyuko-uu | [`Yuuyuko-uu/dsh-xingxi`](https://github.com/Yuuyuko-uu/dsh-xingxi) | `v0.3.8` · Yuuyuko-uu 1.1 / 1.2 |
-| 自発的話しかけ | Yuuyuko-uu | [`Yuuyuko-uu/dsh-speak-up`](https://github.com/Yuuyuko-uu/dsh-speak-up) | `v0.3.3` · [Yuuyuko-uu 1.2](./LICENSE) |
+| 自発的話しかけ | Yuuyuko-uu | [`Yuuyuko-uu/dsh-speak-up`](https://github.com/Yuuyuko-uu/dsh-speak-up) | `v0.3.3` · [Yuuyuko-uu 1.2](./licenses/LICENSE-Yuuyuko-uu) |
 | スコープ限定ペルソナ | huaizhuanghub | [`dsh-persona-dafeiyu`](https://www.npmjs.com/package/dsh-persona-dafeiyu) | MIT License |
 | トピック Wiki 設計参考 | chenkezhen480 | [`chenkezhen480/dsh-world`](https://github.com/chenkezhen480/dsh-world) | MIT License |
 | 形態素辞書 | fxsjy | [`jieba`](https://github.com/fxsjy/jieba)（[`LICENSE-dict.txt`](data/dict/LICENSE-dict.txt)） | MIT License |

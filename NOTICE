@@ -1,15 +1,16 @@
 agy-gemini-chan
 Copyright (c) 2026 Xuan52766
 
-This repository is a derivative work licensed under the Yuuyuko-uu Plugin License 1.2
-(see the unmodified `LICENSE` file in this repository).
+This repository is a derivative work governed by `LICENSE` and the unmodified
+upstream Yuuyuko-uu Plugin License 1.2 preserved at `licenses/LICENSE-Yuuyuko-uu`.
 
 ======================================================================
 1. Derivative Modifications & Original Additions
 ======================================================================
 
 Copyright (c) 2026 Xuan52766
-Licensed under the Yuuyuko-uu Plugin License 1.2 (`LICENSE`).
+Licensed under `LICENSE` (Attribution Share-Alike, compliant with
+`licenses/LICENSE-Yuuyuko-uu`).
 
 Includes:
 - Native Antigravity 2.0 plugin adaptation (Hooks, Stdio MCP server, Skills,
@@ -25,7 +26,7 @@ Includes:
   non-destructive installer (`scripts/setup-sidecar.mjs`), backup-first updater
   (`scripts/update.mjs`), test suites, and multilingual documentation.
 
-Per Sections 5, 6, and 8 of `LICENSE`, any redistribution or further derivative
+Per Sections 5, 6, and 8 of `licenses/LICENSE-Yuuyuko-uu`, any redistribution or further derivative
 of this project must retain both the original upstream attributions below and
 the attribution to Xuan52766 for the modifications and additions in this repo.
 
@@ -36,22 +37,22 @@ the attribution to Xuan52766 for the modifications and additions in this repo.
 - dsh-fish-memory (v1.6.3)
   Copyright (c) 2026 Yuuyuko-uu
   https://github.com/Yuuyuko-uu/dsh-fish-memory
-  License: Yuuyuko-uu Plugin License 1.2 (`LICENSE`)
+  License: Yuuyuko-uu Plugin License 1.2 (`licenses/LICENSE-Yuuyuko-uu`)
 
 - dsh-feiyu-mood (v0.9.6)
   Copyright (c) 2026 Yuuyuko-uu
   https://github.com/Yuuyuko-uu/dsh-feiyu-mood
-  License: Yuuyuko-uu Plugin License 1.2 (`LICENSE`)
+  License: Yuuyuko-uu Plugin License 1.2 (`licenses/LICENSE-Yuuyuko-uu`)
 
 - dsh-xingxi (v0.3.8)
   Copyright (c) 2026 Yuuyuko-uu
   https://github.com/Yuuyuko-uu/dsh-xingxi
-  License: Yuuyuko-uu Plugin License 1.1 / 1.2 (`LICENSE`)
+  License: Yuuyuko-uu Plugin License 1.1 / 1.2 (`licenses/LICENSE-Yuuyuko-uu`)
 
 - dsh-speak-up (v0.3.3)
   Copyright (c) 2026 Yuuyuko-uu
   https://github.com/Yuuyuko-uu/dsh-speak-up
-  License: Yuuyuko-uu Plugin License 1.2 (`LICENSE`)
+  License: Yuuyuko-uu Plugin License 1.2 (`licenses/LICENSE-Yuuyuko-uu`)
 
 - dsh-persona-dafeiyu
   Copyright (c) huaizhuanghub

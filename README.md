@@ -7,7 +7,7 @@
     <a href="https://github.com/Xuan52766/agy-gemini-chan/releases"><img src="https://img.shields.io/badge/version-v1.7.0-blue" alt="Version v1.7.0" /></a>
     <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen" alt="Node >= 20.0.0" />
     <img src="https://img.shields.io/badge/dependencies-0-success" alt="Zero Dependencies" />
-    <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Yuuyuko--uu%201.2-informational" alt="License Yuuyuko-uu 1.2" /></a>
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Attribution--ShareAlike-informational" alt="License Attribution Share-Alike" /></a>
   </p>
 
   <p>
@@ -25,7 +25,7 @@
   </p>
 </div>
 
-> **派生聲明**：本專案派生自 **Yuuyuko-uu** 的 [`dsh-fish-memory`](https://github.com/Yuuyuko-uu/dsh-fish-memory)、[`dsh-feiyu-mood`](https://github.com/Yuuyuko-uu/dsh-feiyu-mood)、[`dsh-xingxi`](https://github.com/Yuuyuko-uu/dsh-xingxi)、[`dsh-speak-up`](https://github.com/Yuuyuko-uu/dsh-speak-up)（原作者 Yuuyuko-uu），依 [Yuuyuko-uu 插件許可 1.2](./LICENSE) 公開衍生；另整合 huaizhuanghub [`dsh-persona-dafeiyu`](https://www.npmjs.com/package/dsh-persona-dafeiyu)（MIT）、[`jieba`](https://github.com/fxsjy/jieba) 詞表（MIT），並參考 chenkezhen480 [`dsh-world`](https://github.com/chenkezhen480/dsh-world)（MIT）。移植與修改內容詳見[致謝與授權](#致謝與授權)。
+> **派生聲明**：本專案派生自 **Yuuyuko-uu** 的 [`dsh-fish-memory`](https://github.com/Yuuyuko-uu/dsh-fish-memory)、[`dsh-feiyu-mood`](https://github.com/Yuuyuko-uu/dsh-feiyu-mood)、[`dsh-xingxi`](https://github.com/Yuuyuko-uu/dsh-xingxi)、[`dsh-speak-up`](https://github.com/Yuuyuko-uu/dsh-speak-up)（原作者 Yuuyuko-uu），依 [Yuuyuko-uu 插件許可 1.2](./licenses/LICENSE-Yuuyuko-uu) 公開衍生；另整合 huaizhuanghub [`dsh-persona-dafeiyu`](https://www.npmjs.com/package/dsh-persona-dafeiyu)（MIT）、[`jieba`](https://github.com/fxsjy/jieba) 詞表（MIT），並參考 chenkezhen480 [`dsh-world`](https://github.com/chenkezhen480/dsh-world)（MIT）。移植與修改內容詳見[致謝與授權](#致謝與授權)。
 
 <p align="center">
   <img src="./docs/screenshot-nest.jpg" width="48%" alt="Gemini-chan 貓窩：心情、羈絆與照護互動" />
@@ -277,14 +277,14 @@ node --test tests/*.test.mjs
 
 ## 致謝與授權
 
-本專案依 **[Yuuyuko-uu 插件許可 1.2](./LICENSE)** 公開衍生（原 `dsh-xingxi` 另附 `1.1` 版條款），完整保留原授權檔案；本專案之移植改寫與新增模組版權歸屬 `Copyright (c) 2026 Xuan52766`（同依本許可釋出，詳見 [NOTICE](./NOTICE)）。上游專案如下：
+本專案依 **[LICENSE](./LICENSE)**（同等遵守並完整保留上游 **[Yuuyuko-uu 插件許可 1.2](./licenses/LICENSE-Yuuyuko-uu)**，原 `dsh-xingxi` 另附 `1.1` 版條款）公開釋出；本專案之移植改寫與新增模組版權歸屬 `Copyright (c) 2026 Xuan52766`（詳見 [NOTICE](./NOTICE)）。上游專案如下：
 
 | 上游元件 | 原作者 | 原始倉庫 / 套件 | 對齊版本 / 授權 |
 | :--- | :--- | :--- | :--- |
-| 長期記憶 | Yuuyuko-uu | [`Yuuyuko-uu/dsh-fish-memory`](https://github.com/Yuuyuko-uu/dsh-fish-memory) | `v1.6.3` · [Yuuyuko-uu 1.2](./LICENSE) |
-| 心情引擎 | Yuuyuko-uu | [`Yuuyuko-uu/dsh-feiyu-mood`](https://github.com/Yuuyuko-uu/dsh-feiyu-mood) | `v0.9.6` · [Yuuyuko-uu 1.2](./LICENSE) |
+| 長期記憶 | Yuuyuko-uu | [`Yuuyuko-uu/dsh-fish-memory`](https://github.com/Yuuyuko-uu/dsh-fish-memory) | `v1.6.3` · [Yuuyuko-uu 1.2](./licenses/LICENSE-Yuuyuko-uu) |
+| 心情引擎 | Yuuyuko-uu | [`Yuuyuko-uu/dsh-feiyu-mood`](https://github.com/Yuuyuko-uu/dsh-feiyu-mood) | `v0.9.6` · [Yuuyuko-uu 1.2](./licenses/LICENSE-Yuuyuko-uu) |
 | 星汐記憶卡與星圖 | Yuuyuko-uu | [`Yuuyuko-uu/dsh-xingxi`](https://github.com/Yuuyuko-uu/dsh-xingxi) | `v0.3.8` · Yuuyuko-uu 1.1 / 1.2 |
-| 主動搭話 | Yuuyuko-uu | [`Yuuyuko-uu/dsh-speak-up`](https://github.com/Yuuyuko-uu/dsh-speak-up) | `v0.3.3` · [Yuuyuko-uu 1.2](./LICENSE) |
+| 主動搭話 | Yuuyuko-uu | [`Yuuyuko-uu/dsh-speak-up`](https://github.com/Yuuyuko-uu/dsh-speak-up) | `v0.3.3` · [Yuuyuko-uu 1.2](./licenses/LICENSE-Yuuyuko-uu) |
 | 雙層作用域人設 | huaizhuanghub | [`dsh-persona-dafeiyu`](https://www.npmjs.com/package/dsh-persona-dafeiyu) | MIT License |
 | 主題認識頁設計參考 | chenkezhen480 | [`chenkezhen480/dsh-world`](https://github.com/chenkezhen480/dsh-world) | MIT License |
 | 中文分詞詞表 | fxsjy | [`jieba`](https://github.com/fxsjy/jieba)（[`LICENSE-dict.txt`](data/dict/LICENSE-dict.txt)） | MIT License |

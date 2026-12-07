@@ -1,50 +1,63 @@
-Yuuyuko-uu 插件许可 1.2
+agy-gemini-chan License (Attribution Share-Alike)
 
-版权所有 (c) 2026 Yuuyuko-uu
+Copyright (c) 2026 Xuan52766
+Derived from Yuuyuko-uu's DSH plugins (dsh-fish-memory, dsh-feiyu-mood,
+dsh-xingxi, dsh-speak-up) — see the unmodified upstream license at:
+  licenses/LICENSE-Yuuyuko-uu
 
-──────────────────────────────────────────────────────────────
+======================================================================
+繁體中文條款（正式文本）
+======================================================================
 
-【为什么不用 MIT】
+本專案（agy-gemini-chan）為衍生作品：移植改寫、Antigravity 2.0 適配、
+貓窩側邊欄與新增模組之版權歸屬 Xuan52766；上游核心設計與原元件歸屬
+Yuuyuko-uu 及各第三方原作者（完整清單見 NOTICE）。
 
-2026 年 10 月，有人把我这几个插件（代码、README，还有我做的图）
-改名、去掉署名，在视频里说成「自研」发布。
+為遵守上游授權條款（licenses/LICENSE-Yuuyuko-uu），本專案採同等條款
+公開釋出：允許免費使用、修改與商用，但要求保留署名、不得冒充原創，且
+公開衍生作品不得改用更寬鬆之授權。
 
-他没有违反 MIT —— MIT 只要求保留版权声明，不管「这是谁做的」。
+一、允許（無須另行徵求同意）
+1. 安裝、執行、長期使用本專案（包含個人與商業用途）。
+2. 閱讀、修改原始碼並自用（自用無須公開）。
+3. 在文章、影片、教學中介紹、展示或引用本專案（請附上本倉庫與上游倉庫連結）。
 
-所以换成了这份许可。它只多要求一件事：
-你拿走的时候，说一声这是谁做的。
+二、再分發與公開衍生之必要條件
+4. 再分發本專案或其任何實質性部分（包含整合包、改名發佈、衍生專案）時，
+   必須同時做到：
+   (a) 完整保留本 LICENSE 檔案、NOTICE 檔案與 licenses/LICENSE-Yuuyuko-uu
+       原檔，不得刪除、刪改或縮略；
+   (b) 於 README 首屏明確標示派生來源與原作者署名（Xuan52766 與上游作者
+       Yuuyuko-uu，並附倉庫連結）；
+   (c) 清楚說明你修改或新增了哪些部分。
+5. 公開發佈之衍生作品必須繼續採用本授權（或更嚴格之授權，例如同樣受
+   licenses/LICENSE-Yuuyuko-uu 約束之條款），不得改換為 MIT、Apache-2.0
+   等更寬鬆之授權。
 
-安装、修改、商用，全都允许 —— 和 MIT 一样宽。
+三、禁止事項
+6. 不得將本專案或其任何實質性部分聲稱為自己原創或自研。
+7. 不得刪除、替換或隱藏 Xuan52766、Yuuyuko-uu 及 NOTICE 中列載之任何
+   作者署名（含 LICENSE、licenses/LICENSE-Yuuyuko-uu、NOTICE、README、
+   package.json 與原始碼註解）。
 
-──────────────────────────────────────────────────────────────
+四、免責與違約終止
+8. 本專案依「現狀（AS IS）」提供，不附帶任何明示或默示擔保。
+9. 違反第二、三節任一條款者，本授權自動終止，違約方應停止分發並下架
+   已公開之侵權衍生作品。
 
-一、允许，不需要另外问我
+======================================================================
+English Summary (Informative; Chinese text & upstream license govern)
+======================================================================
 
- 1. 安装到自己的机器上使用，长期用，商用也行。
- 2. 读源码、改源码、改成自己需要的版本（改给自己用，不必公开）。
- 3. 把你的改动发给我（issue / PR）；我采纳后，按仓库惯例记你的贡献。
- 4. 在文章、视频、教程里介绍、演示、截图、引用本项目 —— 请附上原仓库地址。
-
-二、允许，但必须做到
-
- 5. 再分发时（把代码或其实质性部分放进你自己的仓库、整合包、安装包，
-    或者换一个包名发布），必须同时做到：
-    a) 完整保留本文件，不删、不改、不缩略；
-    b) 在 README 的第一屏写明：本项目派生自 <原仓库地址>，原作者 Yuuyuko-uu；
-    c) 说明你改了哪些部分。
- 6. 公开的衍生作品必须继续使用本许可（或更严格的许可），不得改用更宽松的许可。
-
-三、禁止
-
- 7. 不得把本项目的全部或实质性部分声称为你自己原创 ——
-    包括在 README、发布说明、视频、插件市场条目里，
-    把它写成「自研」「原创」「我写的」。
- 8. 不得删除、替换、隐藏本项目的作者署名，
-    包括 LICENSE、NOTICE、README、package.json 和源码注释里的。
-
-四、其他
-
- 9. 本项目按「现状」提供，不附带任何明示或默示的担保。
-10. 违反第二、三条中任何一条，本许可立即终止；你还应当删除已发布的衍生作品。
-    从违约那一刻起，你就不再拥有使用、复制、分发本项目的任何授权。
-11. 上面没写的情况想用，直接来问我，一般都会答应。
+- Permitted: Personal and commercial use, modification, and redistribution.
+- Required on redistribution / public derivatives:
+  1. Retain this `LICENSE`, `NOTICE`, and the unmodified upstream license
+     `licenses/LICENSE-Yuuyuko-uu`.
+  2. Prominently credit both `Xuan52766` (agy-gemini-chan) and `Yuuyuko-uu`
+     (upstream DSH plugins) in the first screen of your README with links,
+     and document your changes.
+  3. License public derivatives under this license (or a stricter one);
+     do NOT relicense under a more permissive license (e.g., MIT).
+- Prohibited: Claiming this project or its substantial parts as your own
+  original work, or removing/hiding attributions.
+- Provided "AS IS", without warranty of any kind.
