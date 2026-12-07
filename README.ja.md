@@ -4,7 +4,7 @@
   <p><strong>Antigravity 2.0 ワークスペースに暮らす、記憶・感情・3D星図・自発的な話しかけを備えたローカル AI パートナー</strong></p>
 
   <p>
-    <a href="https://github.com/Xuan52766/agy-gemini-chan/releases"><img src="https://img.shields.io/badge/version-v1.6.0-blue" alt="Version v1.6.0" /></a>
+    <a href="https://github.com/Xuan52766/agy-gemini-chan/releases"><img src="https://img.shields.io/badge/version-v1.7.0-blue" alt="Version v1.7.0" /></a>
     <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen" alt="Node >= 20.0.0" />
     <img src="https://img.shields.io/badge/dependencies-0-success" alt="Zero Dependencies" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Yuuyuko--uu%201.2-informational" alt="License Yuuyuko-uu 1.2" /></a>
@@ -39,6 +39,7 @@
 - **追加 API キー不要・依存パッケージ 0 個**：Node.js `>= 20` のみで動作し、Antigravity 内で利用中のモデルをそのまま使います。
 - **ワークスペース完全分離**：他の開発プロジェクトを開いている間は一切動作せず、余分なトークンも消費しません。
 - **ペルソナ持ち込み設計**：個人設定は一切含まず、中立テンプレートのみ同梱。ご自身の `.md` / `.txt` キャラクター設定を自由にインポートできます。
+- **言語について**：現在のサイドパネル UI 表示および既定プロンプトは繁体字中国語ですが、ペルソナおよび全 39 項目の注入プロンプトはプロンプト工房から日本語・英語など任意の言語へ自由に書き換え可能です。
 
 ## 主な機能
 
@@ -177,7 +178,7 @@ flowchart LR
 
 ## 謝辞とライセンス
 
-本プロジェクトは **[Yuuyuko-uu プラグインライセンス 1.2](./LICENSE)**（旧 `dsh-xingxi` は `1.1` 条項を併記）の下で公開派生しています。
+本プロジェクトは **[Yuuyuko-uu プラグインライセンス 1.2](./LICENSE)**（旧 `dsh-xingxi` は `1.1` 条項を併記）の下で公開派生しています。本リポジトリの移植改変および新規追加モジュールの著作権は `Copyright (c) 2026 Xuan52766` に帰属し、同一ライセンスで公開されます（詳細は [NOTICE](./NOTICE) を参照）。
 
 | 上流コンポーネント | 作者 | リポジトリ / パッケージ | 準拠バージョン / ライセンス |
 | :--- | :--- | :--- | :--- |

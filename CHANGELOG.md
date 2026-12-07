@@ -2,10 +2,10 @@
 
 本專案採用語意化版本控制（[Semantic Versioning](https://semver.org/)），版本號同步維護於 [package.json](./package.json) 與 [.agents/plugins/gemini-cat/plugin.json](./.agents/plugins/gemini-cat/plugin.json)。
 
-## [Unreleased]
+## [1.7.0] - 2026-12-07
 
 ### 新增與改進（Added & Changed）
-- **多語系文件（`README.en.md`、`README.ja.md`、`README.md`）**：新增英文與日文完整說明文件，於頁首提供三語快速切換。
+- **多語系文件與版權聲明（`README.en.md`、`README.ja.md`、`README.md`、`NOTICE`）**：新增英文與日文完整說明文件，於頁首提供三語快速切換；在完整保留原始 `LICENSE` 不變前提下，新增 `NOTICE` 明確記載 `Copyright (c) 2026 Xuan52766` 之衍生修改／新增模組版權與全上游署名清單。
 - **側邊欄「親親」互動與專屬可自訂提示詞（`core/nest.mjs`、`core/prompts.mjs`、`mcp/server.mjs`、`sidecar/`）**：
   - 互動列擴充為 6 欄（窄螢幕自動折為 3×2），新增「親親（`kiss`）」照護互動（清醒／打盹皆支援，不吵醒熟睡狀態）。
   - 於「提示」分頁新增 4 項親親專屬提示詞（`nest.kissNote`、`nest.kissNoteSleep`、`nest.directKiss`、`nest.directKissSleep`），全系統可自訂提示詞總數達 **39 項**。

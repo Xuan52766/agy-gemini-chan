@@ -1,0 +1,69 @@
+agy-gemini-chan
+Copyright (c) 2026 Xuan52766
+
+This repository is a derivative work licensed under the Yuuyuko-uu Plugin License 1.2
+(see the unmodified `LICENSE` file in this repository).
+
+======================================================================
+1. Derivative Modifications & Original Additions
+======================================================================
+
+Copyright (c) 2026 Xuan52766
+Licensed under the Yuuyuko-uu Plugin License 1.2 (`LICENSE`).
+
+Includes:
+- Native Antigravity 2.0 plugin adaptation (Hooks, Stdio MCP server, Skills,
+  and `sidecar_sdk` integration), delta injection, and post-CHECKPOINT
+  persona/mood auto-refresh.
+- Strict single-workspace isolation and two-tier (`session > project`) persona
+  management.
+- Gemini-chan Cat Nest Sidecar Web UI (6 care actions, custom sprite manager,
+  bond/warmth system, 3D Star Map enhancements, and Prompt Studio).
+- In-conversation zero-external-API mood judging and local semantic fallback.
+- Topic Wiki (`認識/`) management, Telegram Long Polling bridge and security
+  guards, redacted UTF-8 ZIP backup engine (`core/backup.mjs`, `scripts/backup.mjs`),
+  non-destructive installer (`scripts/setup-sidecar.mjs`), backup-first updater
+  (`scripts/update.mjs`), test suites, and multilingual documentation.
+
+Per Sections 5, 6, and 8 of `LICENSE`, any redistribution or further derivative
+of this project must retain both the original upstream attributions below and
+the attribution to Xuan52766 for the modifications and additions in this repo.
+
+======================================================================
+2. Upstream Projects & Third-Party Components
+======================================================================
+
+- dsh-fish-memory (v1.6.3)
+  Copyright (c) 2026 Yuuyuko-uu
+  https://github.com/Yuuyuko-uu/dsh-fish-memory
+  License: Yuuyuko-uu Plugin License 1.2 (`LICENSE`)
+
+- dsh-feiyu-mood (v0.9.6)
+  Copyright (c) 2026 Yuuyuko-uu
+  https://github.com/Yuuyuko-uu/dsh-feiyu-mood
+  License: Yuuyuko-uu Plugin License 1.2 (`LICENSE`)
+
+- dsh-xingxi (v0.3.8)
+  Copyright (c) 2026 Yuuyuko-uu
+  https://github.com/Yuuyuko-uu/dsh-xingxi
+  License: Yuuyuko-uu Plugin License 1.1 / 1.2 (`LICENSE`)
+
+- dsh-speak-up (v0.3.3)
+  Copyright (c) 2026 Yuuyuko-uu
+  https://github.com/Yuuyuko-uu/dsh-speak-up
+  License: Yuuyuko-uu Plugin License 1.2 (`LICENSE`)
+
+- dsh-persona-dafeiyu
+  Copyright (c) huaizhuanghub
+  https://www.npmjs.com/package/dsh-persona-dafeiyu
+  License: MIT License
+
+- dsh-world (Topic Wiki design reference)
+  Copyright (c) chenkezhen480
+  https://github.com/chenkezhen480/dsh-world
+  License: MIT License
+
+- jieba Chinese segmentation dictionary (`data/dict/dict.txt`, `data/dict/freq.txt`)
+  Copyright (c) fxsjy
+  https://github.com/fxsjy/jieba
+  License: MIT License (`data/dict/LICENSE-dict.txt`)

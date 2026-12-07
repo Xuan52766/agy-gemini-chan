@@ -4,7 +4,7 @@
   <p><strong>住在 Antigravity 2.0 工作區裡、會記得你、有心情、會主動找你聊天的 AI 伴侶</strong></p>
 
   <p>
-    <a href="https://github.com/Xuan52766/agy-gemini-chan/releases"><img src="https://img.shields.io/badge/version-v1.6.0-blue" alt="Version v1.6.0" /></a>
+    <a href="https://github.com/Xuan52766/agy-gemini-chan/releases"><img src="https://img.shields.io/badge/version-v1.7.0-blue" alt="Version v1.7.0" /></a>
     <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen" alt="Node >= 20.0.0" />
     <img src="https://img.shields.io/badge/dependencies-0-success" alt="Zero Dependencies" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Yuuyuko--uu%201.2-informational" alt="License Yuuyuko-uu 1.2" /></a>
@@ -277,7 +277,7 @@ node --test tests/*.test.mjs
 
 ## 致謝與授權
 
-本專案依 **[Yuuyuko-uu 插件許可 1.2](./LICENSE)** 公開衍生（原 `dsh-xingxi` 另附 `1.1` 版條款），並完整保留授權檔案。上游專案如下：
+本專案依 **[Yuuyuko-uu 插件許可 1.2](./LICENSE)** 公開衍生（原 `dsh-xingxi` 另附 `1.1` 版條款），完整保留原授權檔案；本專案之移植改寫與新增模組版權歸屬 `Copyright (c) 2026 Xuan52766`（同依本許可釋出，詳見 [NOTICE](./NOTICE)）。上游專案如下：
 
 | 上游元件 | 原作者 | 原始倉庫 / 套件 | 對齊版本 / 授權 |
 | :--- | :--- | :--- | :--- |

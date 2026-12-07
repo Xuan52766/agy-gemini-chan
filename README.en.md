@@ -4,7 +4,7 @@
   <p><strong>A local-first AI companion for Antigravity 2.0 — with long-term memory, evolving mood, a 3D star map, and proactive check-ins</strong></p>
 
   <p>
-    <a href="https://github.com/Xuan52766/agy-gemini-chan/releases"><img src="https://img.shields.io/badge/version-v1.6.0-blue" alt="Version v1.6.0" /></a>
+    <a href="https://github.com/Xuan52766/agy-gemini-chan/releases"><img src="https://img.shields.io/badge/version-v1.7.0-blue" alt="Version v1.7.0" /></a>
     <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen" alt="Node >= 20.0.0" />
     <img src="https://img.shields.io/badge/dependencies-0-success" alt="Zero Dependencies" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Yuuyuko--uu%201.2-informational" alt="License Yuuyuko-uu 1.2" /></a>
@@ -39,6 +39,7 @@
 - **Zero extra API keys & zero npm dependencies**: Runs purely on Node.js `>= 20`, using whatever model you already use inside Antigravity.
 - **Strictly workspace-isolated**: Stays completely silent and injects 0 tokens when you switch to any other coding workspace.
 - **Bring your own persona**: Ships with a clean neutral starter template (no hardcoded personal character data) so you can write or import your own `.md` / `.txt` persona.
+- **Language note**: The Sidecar UI labels and default prompt templates are currently in Traditional Chinese (`zh-TW`), while your persona and all 39 injected prompts can be edited into English, Japanese, or any language from the Prompt Studio tab.
 
 ## Features
 
@@ -178,7 +179,7 @@ flowchart LR
 
 ## Credits & License
 
-Distributed under the **[Yuuyuko-uu Plugin License 1.2](./LICENSE)** (with `dsh-xingxi` additionally referencing `1.1`). Upstream projects:
+Distributed under the **[Yuuyuko-uu Plugin License 1.2](./LICENSE)** (with `dsh-xingxi` additionally referencing `1.1`). Modifications and original additions in this repository are `Copyright (c) 2026 Xuan52766` under the same license (see [NOTICE](./NOTICE)). Upstream projects:
 
 | Component | Author | Upstream | Version / License |
 | :--- | :--- | :--- | :--- |
