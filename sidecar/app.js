@@ -3140,8 +3140,8 @@
       setTimeout(() => wrap.classList.remove('bounce'), 240);
     }
     const glyphs = stillSleeping
-      ? { pet: 'zzZ', comfort: 'zzZ', nap: 'zzZ', whisper: 'zzZ' }
-      : { pet: '♡', feed: '✦', play: '✧', comfort: '♡', nap: '✦', whisper: '✓' };
+      ? { pet: 'zzZ', comfort: 'zzZ', kiss: 'zzZ', nap: 'zzZ', whisper: 'zzZ' }
+      : { pet: '♡', feed: '✦', play: '✧', comfort: '♡', kiss: '♡', nap: '✦', whisper: '✓' };
     spawnParticles(glyphs[action] || '✦');
     if (res?.dispatchError) $('activity-text').textContent = res.dispatchError;
     return res;

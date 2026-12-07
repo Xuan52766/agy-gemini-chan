@@ -295,6 +295,10 @@ export function registerSidecarRoutes(
             body = resolvePrompt('nest.directWake', null, root);
           } else if (action === 'feed' && res.wokeFromSleep) {
             body = resolvePrompt('nest.directFeedWake', null, root);
+          } else if (action === 'kiss') {
+            body = res.state?.sleeping
+              ? resolvePrompt('nest.directKissSleep', null, root)
+              : resolvePrompt('nest.directKiss', null, root);
           } else if (res.state?.sleeping) {
             body = resolvePrompt('nest.directCareSleep', { actionLabel }, root);
           } else {

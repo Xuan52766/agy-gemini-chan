@@ -227,13 +227,13 @@ const TOOLS = [
   },
   {
     name: 'nest_interact',
-    description: '在對話中替貓窩裡的 Gemini-chan 進行陪伴或作息互動（摸摸/餵食/玩耍/貼貼，或用 sleep 入睡、wake 叫醒、nap 切換打盹，累積羈絆與今日陪伴）。',
+    description: '在對話中替貓窩裡的 Gemini-chan 進行陪伴或作息互動（摸摸/餵食/玩耍/貼貼/親親，或用 sleep 入睡、wake 叫醒、nap 切換打盹，累積羈絆與今日陪伴）。',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       required: ['action'],
       properties: {
-        action: { type: 'string', enum: ['pet', 'feed', 'play', 'nap', 'sleep', 'wake', 'comfort'] },
+        action: { type: 'string', enum: ['pet', 'feed', 'play', 'nap', 'sleep', 'wake', 'comfort', 'kiss'] },
       },
     },
   },

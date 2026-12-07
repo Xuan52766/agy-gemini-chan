@@ -197,6 +197,16 @@ export const CARE_RULES = {
     chatNote: '主人在貓窩裡給了你一個溫暖的貼貼抱抱',
     capMsg: '一直貼貼抱抱會害羞到冒煙的！先把這份溫暖收進心裡，跟她說說話吧～',
   },
+  kiss: {
+    label: '親親',
+    cooldownSec: 12,
+    dailyCap: 10,
+    bond: 4,
+    warmth: 18,
+    reaction: '被突如其來親了一下，耳尖瞬間發燙，呆了半秒才小聲嘀咕！',
+    chatNote: '主人在貓窩裡輕輕親了你一下',
+    capMsg: '一直親會害羞到當機啦，先喘口氣跟她說說話吧～',
+  },
 };
 
 const WHISPER_COOLDOWN_SEC = 5;
@@ -641,6 +651,12 @@ export function performNestAction(actionInput, { note = '', root, now = Date.now
     actionLabel = '睡夢中貼貼抱抱';
     reaction = '在睡夢中被人輕輕擁進懷裡，往溫暖的地方縮了縮，呼吸安穩沉沉的… zzZ';
     chatLine = '你在軟墊上還閉眼睡著時，主人輕輕抱了抱你（你此刻還在熟睡中沒有醒來，只用半夢半醒、含糊安心的夢囈簡短應一兩句就好）';
+  } else if (wasSleeping && action === 'kiss') {
+    actionLabel = '睡夢中親親';
+    reaction = '睡夢裡臉頰被輕輕碰了一下，睫毛微微動了動，嘴角翹起一點繼續睡… zzZ';
+    chatLine = resolvePrompt('nest.kissNoteSleep', null, root);
+  } else if (action === 'kiss') {
+    chatLine = resolvePrompt('nest.kissNote', null, root);
   }
 
   state.bond = clampNum(state.bond + def.bond, 0, 9999, state.bond);

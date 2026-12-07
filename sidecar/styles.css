@@ -456,10 +456,10 @@ input[type="checkbox"] {
 .fill-bond { background: var(--star-gold); }
 .fill-today { background: var(--accent); }
 
-/* Connected 5-Action Care Strip */
+/* Connected 6-Action Care Strip */
 .care-dock {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   border-radius: var(--radius-md);
   border: 1px solid var(--line);
   background: var(--bg);
@@ -1856,8 +1856,17 @@ button:disabled {
     margin: 0 -10px;
     padding: 0 10px;
   }
+  .care-dock {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
   .care-btn {
     padding: 6px 2px;
+  }
+  .care-btn:nth-child(3n) {
+    border-right: none;
+  }
+  .care-btn:nth-child(-n+3) {
+    border-bottom: 1px solid var(--line-soft);
   }
   .field-grid-3,
   .sprites-grid {

@@ -2104,3 +2104,92 @@ test('Turn 1 anchors Persona + Mood last after slim tool rules, and CHECKPOINT c
     rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test('kiss care action renders in Sidecar UI and uses customizable prompts for queued and direct awake/sleep modes', async () => {
+  const prevDataDir = process.env.GEMINI_CAT_DATA_DIR;
+  const dataDir = mkdtempSync(join(tmpdir(), 'gemini-cat-kiss-data-'));
+  try {
+    process.env.GEMINI_CAT_DATA_DIR = dataDir;
+    const pages = new Map();
+    const apis = new Map();
+    const fakeRouter = {
+      page(path, fn) { pages.set(path, fn); },
+      api(path, fn, method = 'POST') {
+        if (!apis.has(path)) apis.set(path, new Map());
+        apis.get(path).set(method, fn);
+      },
+    };
+    class FakeResp {
+      constructor(body, opts = {}) { this.body = body; Object.assign(this, opts); }
+    }
+    const dispatched = [];
+    registerSidecarRoutes(fakeRouter, FakeResp, {
+      root: REPO_ROOT,
+      sendMessageFn: async (convId, text) => { dispatched.push({ convId, text }); },
+    });
+
+    const html = pages.get('/')();
+    assert.equal(html.status, 200);
+    assert.match(html.body, /data-action="kiss"/);
+    assert.match(html.body, /data-badge="kiss"/);
+    assert.match(html.body, /親親/);
+
+    const postPrompt = apis.get('/api/prompts').get('POST');
+    const saved = postPrompt({
+      action: 'save_batch',
+      prompts: {
+        'nest.kissNote': '自訂清醒親親暫存提示',
+        'nest.kissNoteSleep': '自訂睡夢親親暫存提示',
+        'nest.directKiss': '自訂清醒親親直推提示',
+        'nest.directKissSleep': '自訂睡夢親親直推提示',
+      },
+    });
+    assert.equal(saved.ok, true);
+    for (const key of ['nest.kissNote', 'nest.kissNoteSleep', 'nest.directKiss', 'nest.directKissSleep']) {
+      const item = saved.prompts.items.find((x) => x.key === key);
+      assert.ok(item && item.isCustom, `${key} should be exposed and marked custom in Prompt Studio`);
+    }
+
+    const postAction = apis.get('/api/nest/action').get('POST');
+    const awakeKiss = await postAction({
+      action: 'kiss',
+      conversationId: 'conv-kiss-1',
+      workspaceUris: [REPO_ROOT],
+      sendToChat: true,
+    });
+    assert.equal(awakeKiss.ok, true);
+    assert.equal(awakeKiss.dispatched, true);
+    assert.equal(awakeKiss.state.history.at(-1)?.chatLine, '自訂清醒親親暫存提示');
+    assert.equal(dispatched.at(-1)?.text, '[CAT_NEST_EVENT] 自訂清醒親親直推提示');
+
+    // Switch to sleep and bypass cooldown by advancing lastActionAt in state
+    const napRes = await postAction({
+      action: 'nap',
+      conversationId: 'conv-kiss-1',
+      workspaceUris: [REPO_ROOT],
+      sendToChat: false,
+    });
+    assert.equal(napRes.state.sleeping, true);
+
+    const statePath = join(dataDir, 'nest', 'state.json');
+    const rawState = JSON.parse(readFileSync(statePath, 'utf-8'));
+    rawState.limits.lastActionAt.kiss = 0;
+    writeFileSync(statePath, JSON.stringify(rawState, null, 2), 'utf-8');
+
+    const sleepKiss = await postAction({
+      action: 'kiss',
+      conversationId: 'conv-kiss-1',
+      workspaceUris: [REPO_ROOT],
+      sendToChat: true,
+    });
+    assert.equal(sleepKiss.ok, true);
+    assert.equal(sleepKiss.state.sleeping, true, 'kiss while sleeping must not wake the cat');
+    assert.equal(sleepKiss.dispatched, true);
+    assert.equal(sleepKiss.state.history.at(-1)?.chatLine, '自訂睡夢親親暫存提示');
+    assert.equal(dispatched.at(-1)?.text, '[CAT_NEST_EVENT] 自訂睡夢親親直推提示');
+  } finally {
+    if (prevDataDir === undefined) delete process.env.GEMINI_CAT_DATA_DIR;
+    else process.env.GEMINI_CAT_DATA_DIR = prevDataDir;
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});
