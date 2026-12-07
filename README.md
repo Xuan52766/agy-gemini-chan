@@ -11,6 +11,12 @@
   </p>
 
   <p>
+    <strong>繁體中文</strong> ·
+    <a href="./README.en.md">English</a> ·
+    <a href="./README.ja.md">日本語</a>
+  </p>
+
+  <p>
     <a href="#快速開始">快速開始</a> ·
     <a href="#功能一覽">功能一覽</a> ·
     <a href="#常見問題">常見問題</a> ·
@@ -37,14 +43,14 @@
 
 | 功能 | 說明 |
 | :--- | :--- |
-| **貓窩側邊欄** | Q 版立繪會隨心情與作息（清醒／打盹／睡覺）變化；可以摸頭、餵食、陪玩、貼貼，累積羈絆等級；立繪可自行替換 |
+| **貓窩側邊欄** | Q 版立繪會隨心情與作息（清醒／打盹／睡覺）變化；可以摸頭、餵食、陪玩、貼貼、親親，累積羈絆等級；立繪可自行替換 |
 | **長期記憶** | 對話中提到的重要事情會被記下，之後相關話題自動想起；可在面板查看、修改、停用 |
 | **星汐記憶卡與日記** | 八章記憶卡＋每日日記＋主題認識頁（支援 `[[雙向連結]]`），定時自動整理；附 3D 記憶星圖與年輪時間軸 |
 | **心情系統** | 每輪對話後更新心情與 8 維情緒，會影響她的語氣與立繪 |
 | **主動搭話** | 在你設定的時段主動開口（預設為試運行，確認後再開啟）；可選擇用 RSS／YouTube／天氣當話題來源 |
-| **自訂人設** | 匯入自己的 `.md` / `.txt` 角色設定，或用內建中性範本 |
+| **自訂人設** | 匯入自己的 `.md` / `.txt` 角色設定，或用內建中性範本；長對話壓縮（`CHECKPOINT`）後自動重注人設與心情 |
 | **Telegram 橋接**（選用） | 用手機跟她聊天、收她傳來的圖片與檔案；不需要公網 IP |
-| **提示詞全可改** | 35 項注入提示詞都能在面板「提示」分頁編輯或恢復預設 |
+| **提示詞全可改與一鍵備份** | 39 項注入提示詞（含親親互動清醒／打盹專屬提示）都能在「提示」分頁編輯或恢復預設，並可一鍵匯出自動去敏的 UTF-8 ZIP 備份 |
 
 ### 隱私與連網
 
@@ -151,7 +157,7 @@ Windows 也可以雙擊 `scripts\update.cmd`。升級前會自動備份 `data/` 
 <details>
 <summary><strong>記憶和日記越來越多，Token 會不會越用越多？</strong></summary>
 
-不會。歷史日記、主題頁正文與備份平時只存在硬碟上；新對話第 1 輪只載入有長度上限的內容（記憶卡 5,000 字、主題目錄 2,000 字、近 3 日日記 4,000 字、更早 27 日關鍵詞索引 1,200 字），之後的輪次沒有新狀態就不注入。
+不會。歷史日記、主題頁正文與備份平時只存在硬碟上；新對話第 1 輪只載入有長度上限的內容（記憶卡 8,000 字、主題目錄 2,000 字、近 3 日日記 4,000 字、更早 27 日關鍵詞索引 1,200 字），之後的輪次沒有新狀態就不注入；僅在長對話觸發 `CHECKPOINT` 壓縮後才輕量重注人設與心情錨點。
 
 </details>
 
@@ -202,7 +208,7 @@ flowchart LR
 | 長期記憶 | 本地分詞、Zipf 泛詞過濾、IDF 證據評分、半衰期 $H = 30(1 + 2I)$、`factKey` 收斂 | [`core/memory.mjs`](core/memory.mjs)、[`core/tokenizer.mjs`](core/tokenizer.mjs) |
 | 心情引擎 | 對話內 `mood_update`（含 `innerThought`）＋ `Stop` Hook 本地語意兜底 | [`core/mood.mjs`](core/mood.mjs) |
 | 星汐與主題頁 | 八章記憶卡、`認識/*.md` 雙向連結、`.history/` 快照、舊日記唯讀鎖、增量拾星 | [`core/xingxi.mjs`](core/xingxi.mjs)、[`core/xingxi-wiki.mjs`](core/xingxi-wiki.mjs) |
-| 提示詞工作坊 | 6 大時機群組、35 項注入提示詞 | [`core/prompts.mjs`](core/prompts.mjs) |
+| 提示詞工作坊 | 6 大時機群組、39 項注入提示詞 ＋ 去敏 UTF-8 ZIP 備份匯出 | [`core/prompts.mjs`](core/prompts.mjs)、[`core/backup.mjs`](core/backup.mjs) |
 | 主動搭話 | 預約／固定節律／自主勿擾、峰谷擲骰、選用新鮮事話題種子 | [`core/speak-up.mjs`](core/speak-up.mjs)、[`core/fresh-browse.mjs`](core/fresh-browse.mjs) |
 | 人設 | `session > project` 雙層作用域 | [`core/persona.mjs`](core/persona.mjs) |
 | 貓窩 | 8 維情緒立繪、羈絆等級、陪伴暖度 | [`core/nest.mjs`](core/nest.mjs)、[`sidecar/`](sidecar/) |
@@ -229,7 +235,7 @@ Skills：`/xingxi`（記憶卡、主題頁、日記檢索與拾星歸檔）、`/
 | | `xingxi_pickup` | 切出指定日期的原始對話素材供歸檔 |
 | **心情與貓窩** | `mood_status` | 讀取心情分數、8 維情緒、羈絆進度與人設摘要 |
 | | `mood_update` | 更新本輪心情、8 維情緒與 `innerThought` |
-| | `nest_interact` | 照護互動或作息切換（`pet`/`feed`/`play`/`comfort`/`nap`/`sleep`/`wake`） |
+| | `nest_interact` | 照護互動或作息切換（`pet`/`feed`/`play`/`comfort`/`kiss`/`nap`/`sleep`/`wake`） |
 | **排程與外部** | `speak_up_plan` | 單次／批次預約、`add_routine`、自主勿擾（`silence`）與模組開關 |
 | | `telegram_send` | 透過已綁定的 Telegram Bot 傳送文字、圖片或白名單內檔案 |
 
@@ -255,7 +261,7 @@ agy-gemini-chan/
 ├── core/                         # 領域模組（記憶、心情、星汐、提示詞、搭話、人設、貓窩、Telegram）
 ├── hooks/                        # SessionStart / PreInvocation / PostToolUse / Stop
 ├── mcp/                          # Stdio JSON-RPC 2.0 MCP Server
-├── scripts/                      # setup-sidecar.mjs / update.mjs 與 Windows .cmd
+├── scripts/                      # setup-sidecar.mjs / update.mjs / backup.mjs 與 Windows .cmd
 ├── sidecar/                      # Node HTTP Server 與貓窩前端
 ├── tests/                        # node:test 測試
 └── data/                         # 僅追蹤 data/dict/；個人資料由 .gitignore 排除

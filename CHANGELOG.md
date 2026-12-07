@@ -2,6 +2,23 @@
 
 本專案採用語意化版本控制（[Semantic Versioning](https://semver.org/)），版本號同步維護於 [package.json](./package.json) 與 [.agents/plugins/gemini-cat/plugin.json](./.agents/plugins/gemini-cat/plugin.json)。
 
+## [Unreleased]
+
+### 新增與改進（Added & Changed）
+- **多語系文件（`README.en.md`、`README.ja.md`、`README.md`）**：新增英文與日文完整說明文件，於頁首提供三語快速切換。
+- **側邊欄「親親」互動與專屬可自訂提示詞（`core/nest.mjs`、`core/prompts.mjs`、`mcp/server.mjs`、`sidecar/`）**：
+  - 互動列擴充為 6 欄（窄螢幕自動折為 3×2），新增「親親（`kiss`）」照護互動（清醒／打盹皆支援，不吵醒熟睡狀態）。
+  - 於「提示」分頁新增 4 項親親專屬提示詞（`nest.kissNote`、`nest.kissNoteSleep`、`nest.directKiss`、`nest.directKissSleep`），全系統可自訂提示詞總數達 **39 項**。
+- **壓縮防失憶與首輪語氣錨定（`hooks/pre-invocation.mjs`、`hooks/lib.mjs`、`core/sessions.mjs`）**：
+  - 首輪將人設與心情基底置於所有工具規則之後，貼近使用者訊息；精簡工具提示詞並偵測 `CHECKPOINT` 上下文壓縮，壓縮後自動僅重注人設與心情錨點（不重貼冗長工具手冊）。
+  - 校準心情、貓窩與主動搭話預設提示詞，移除容易誘發客服語氣與全形括號旁白的寫法。
+- **一鍵去敏 UTF-8 ZIP 備份（`core/backup.mjs`、`scripts/backup.mjs`、`sidecar/`）**：
+  - 新增零依賴 UTF-8 ZIP 備份引擎與 CLI（`node scripts/backup.mjs`），並於「提示」分頁頂部提供一鍵備份匯出；自動對 `data/telegram/config.json` 的 `botToken` 去敏並排除 `.env`、`.venv` 與舊備份。
+- **Telegram、星汐與主動搭話穩定性修正（`core/telegram.mjs`、`core/xingxi.mjs`、`core/xingxi-wiki.mjs`、`core/speak-up.mjs`）**：
+  - 消除 Sidecar 推播與 `transcript.jsonl` 非同步寫入的競態、收到 Telegram 回覆立即歸零未回計數、修正輪詢時間戳並將 Telegram 對話完整納入星汐拾星。
+  - 放寬星汐記憶卡陪伴暖度收錄條件並將首輪記憶卡上限升至 `8,000` 字；同會話無壓縮時略過重複原文預覽、壓縮／截斷時顯式提醒；為星圖無日期卡片與主題頁星點建立穩定誕生日期。
+  - 開新對話或排入更早的自主計畫時自動清除過期勿擾狀態，並於開局注入目前排程摘要。
+
 ## [1.6.0] - 2026-11-28
 
 ### 新增功能與架構升級（Added & Changed）
