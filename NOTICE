@@ -63,8 +63,3 @@ the attribution to Xuan52766 for the modifications and additions in this repo.
   Copyright (c) chenkezhen480
   https://github.com/chenkezhen480/dsh-world
   License: MIT License
-
-- jieba Chinese segmentation dictionary (`data/dict/dict.txt`, `data/dict/freq.txt`)
-  Copyright (c) fxsjy
-  https://github.com/fxsjy/jieba
-  License: MIT License (`data/dict/LICENSE-dict.txt`)

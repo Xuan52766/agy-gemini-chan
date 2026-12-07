@@ -264,7 +264,7 @@ agy-gemini-chan/
 ├── scripts/                      # setup-sidecar.mjs / update.mjs / backup.mjs 與 Windows .cmd
 ├── sidecar/                      # Node HTTP Server 與貓窩前端
 ├── tests/                        # node:test 測試
-└── data/                         # 僅追蹤 data/dict/；個人資料由 .gitignore 排除
+└── data/                         # 本機個人資料（由 .gitignore 排除，不進版本控制）
 ```
 
 ```bash
@@ -287,7 +287,6 @@ node --test tests/*.test.mjs
 | 主動搭話 | Yuuyuko-uu | [`Yuuyuko-uu/dsh-speak-up`](https://github.com/Yuuyuko-uu/dsh-speak-up) | `v0.3.3` · [Yuuyuko-uu 1.2](./licenses/LICENSE-Yuuyuko-uu) |
 | 雙層作用域人設 | huaizhuanghub | [`dsh-persona-dafeiyu`](https://www.npmjs.com/package/dsh-persona-dafeiyu) | MIT License |
 | 主題認識頁設計參考 | chenkezhen480 | [`chenkezhen480/dsh-world`](https://github.com/chenkezhen480/dsh-world) | MIT License |
-| 中文分詞詞表 | fxsjy | [`jieba`](https://github.com/fxsjy/jieba)（[`LICENSE-dict.txt`](data/dict/LICENSE-dict.txt)） | MIT License |
 
 ### 移植與修改內容（依許可條款第 5 條第 c 項列明）
 

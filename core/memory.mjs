@@ -24,7 +24,6 @@ import {
 import {
   buildRarityTable,
   isSubstantiveClue,
-  loadCommonWords,
   normalizeText,
   queryInformationScore,
   RECALL_DUPLICATE_THRESHOLD,
@@ -371,30 +370,28 @@ export function recallMemories(query, { root, now = Date.now(), recordSample = f
     return out;
   }
 
-  // Three-level fallback clue filter matching dsh-fish-memory v1.5.9 + v1.6.0:
-  // Single-character tokens never count as clue evidence unless the entire query is single-char tokens.
+  // Substantive clue filter: never fall back to common conversational fillers when a query
+  // contains zero substantive topic clues (prevents casual small-talk from pulling irrelevant memories).
   const qRaw = [...tokenize(query, root)];
-  const qMulti = qRaw.filter((k) => String(k).length > 1);
-  const qAll = qMulti.length ? qMulti : qRaw;
-  const qRare = qAll.filter((k) => {
+  const qSubMulti = qRaw.filter((k) => String(k).length > 1 && isSubstantiveClue(k, root));
+  const qSubSingle = qRaw.filter((k) => String(k).length === 1 && isSubstantiveClue(k, root));
+  const qSubAll = qSubMulti.length ? qSubMulti : qSubSingle;
+  const qRareSub = qSubAll.filter((k) => {
     if (!(df.totalCount > 1)) return Boolean(df.get(k));
     return wordRarity(df, k) > 0.12;
   });
-  const qSubstantive = qRare.filter((k) => isSubstantiveClue(k, root));
-  const useSubstantive = qSubstantive.length >= 2 && qSubstantive.some((k) => wordRarity(df, k) > 0);
-  const qNonCommon = qAll.filter((k) => isSubstantiveClue(k, root));
-  const qFinal = useSubstantive ? qSubstantive : (qNonCommon.length ? qNonCommon : qAll);
+  const qFinal = (qRareSub.length >= 2 && qRareSub.some((k) => wordRarity(df, k) > 0))
+    ? qRareSub
+    : qSubAll;
 
-  // dsh-fish-memory v1.6.3: strict raw-query gate for `stable_profile` long-term facts
-  const commonMap = loadCommonWords(root);
-  const rawMulti = qMulti;
+  // Strict raw-query gate for `stable_profile` long-term facts
+  const rawMulti = qSubMulti;
   const rawRare = rawMulti.filter((k) => {
-    const isRareInBank = !(df.totalCount > 1) ? Boolean(df.get(k)) : wordRarity(df, k) > 0.12;
-    return isRareInBank && isSubstantiveClue(k, root);
+    return !(df.totalCount > 1) ? Boolean(df.get(k)) : wordRarity(df, k) > 0.12;
   });
   const passesFactGate = (mem) => {
     if (!mem || mem.category !== 'stable_profile') return true;
-    if (!rawMulti.length) return true;
+    if (!rawMulti.length) return qSubSingle.length > 0;
     const relWords = [
       ...(Array.isArray(mem.related) ? mem.related : []),
       ...(Array.isArray(mem.keywords) ? mem.keywords : []),
@@ -405,7 +402,7 @@ export function recallMemories(query, { root, now = Date.now(), recordSample = f
     if (rawMulti.length === 1) {
       return rareHits.length >= 1;
     }
-    const singleProperNoun = hits.length === 1 && !commonMap.has(hits[0]) && (df.get(hits[0]) || 0) <= 1;
+    const singleProperNoun = hits.length === 1 && isSubstantiveClue(hits[0], root) && (df.get(hits[0]) || 0) <= 1;
     return rareHits.length >= 1 && (hits.length >= 2 || singleProperNoun);
   };
 
@@ -416,21 +413,27 @@ export function recallMemories(query, { root, now = Date.now(), recordSample = f
     nearMiss: false,
   }));
 
+  // Reject lone single-token hits on broad high-DF words unless exact substring matched
+  const isWeakSingleHit = (row) => row.s.hitN === 1 && row.s.s < 0.5 && row.s.C < 0.85;
+
   let picked = [];
   for (const row of scored) {
     if (row.s.C <= 0) row.omission = 'hard_gate';
-    else if (row.s.C < policy.threshold) row.omission = 'below_threshold';
     else if (!passesFactGate(row.m)) row.omission = 'fact_unmatched';
+    else if (isWeakSingleHit(row)) row.omission = 'weak_single_hit';
+    else if (row.s.C < policy.threshold) row.omission = 'below_threshold';
     else picked.push(row);
   }
   picked.sort(compareRecallRank);
 
-  // Near-miss safety rescue (`>= 75%` of threshold if nothing reached threshold)
+  // Near-miss safety rescue (`>= 75%` of threshold if nothing reached threshold;
+  // strictly respects `passesFactGate` and never rescues weak single-token hits)
   if (!picked.length) {
     let best = null;
     for (const row of scored) {
       if (row.omission !== 'below_threshold') continue;
       if (row.s.C < policy.threshold * 0.75) continue;
+      if (row.s.hitN < 2 && !(row.s.hitN === 1 && row.s.hitLen >= 2 && row.s.s >= 0.6)) continue;
       if (!best || row.s.P > best.s.P) best = row;
     }
     if (best) {

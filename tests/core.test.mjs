@@ -186,12 +186,14 @@ test('tokenizer + fish-memory remember, recall, factKey convergence, and univers
     const t2 = tokenize('她的胃最近怎樣', root);
     assert.equal(t1.has('胃') && t2.has('胃'), true);
 
-    // Substantive clue filter handles bundled freq.txt Zipf rank buckets + Traditional Chinese
-    assert.equal(isSubstantiveClue('突然', process.cwd()), false);
-    assert.equal(isSubstantiveClue('說話', process.cwd()), false);
-    assert.equal(isSubstantiveClue('晚上', process.cwd()), false);
-    assert.equal(isSubstantiveClue('草莓大福', process.cwd()), true);
-    assert.equal(isSubstantiveClue('約定', process.cwd()), true);
+    // Substantive clue filter handles built-in multilingual stopwords across Traditional/Simplified/EN/JA
+    assert.equal(isSubstantiveClue('突然'), false);
+    assert.equal(isSubstantiveClue('說話'), false);
+    assert.equal(isSubstantiveClue('晚上'), false);
+    assert.equal(isSubstantiveClue('這個'), false);
+    assert.equal(isSubstantiveClue('我們'), false);
+    assert.equal(isSubstantiveClue('草莓大福'), true);
+    assert.equal(isSubstantiveClue('約定'), true);
 
     assert.equal(isUniversalKey('對話.內容'), true);
     assert.equal(isUniversalKey('本子.記錄規則'), false);
@@ -2366,5 +2368,63 @@ test('central prompt registry customizes every injection timing while preserving
     assert.match(resolvePrompt('memory.recallHeader', null, root), /你記得的事/);
     resetPromptOverride('all', root);
     assert.deepEqual(loadPromptOverrides(root), {});
+  });
+});
+
+test('Intl.Segmenter tokenizer eliminates Traditional Chinese fragment spam, supports ZH/EN/JA, and blocks irrelevant small-talk recall', async () => {
+  await withTempRoot((root) => {
+    // 1. Clean Traditional Chinese segmentation (zero cross-word OOV fragments)
+    const zhTokens = tokenize('我覺得這個東西有點奇怪，我們明天再去買電腦');
+    assert.equal(zhTokens.has('奇怪'), true);
+    assert.equal(zhTokens.has('電腦'), true);
+    assert.equal(zhTokens.has('得這個'), false);
+    assert.equal(zhTokens.has('個東西'), false);
+    assert.equal(zhTokens.has('去買電'), false);
+    assert.equal(zhTokens.has('西有點'), false);
+
+    // 2. Multilingual tokenization & stopword filtering (ZH / EN / JA)
+    const jaTokens = tokenize('今日は抹茶ラテを飲みたい');
+    assert.equal(jaTokens.has('抹茶'), true);
+    assert.equal(jaTokens.has('ラテ'), true);
+    assert.equal(isSubstantiveClue('ラテ'), true);
+    assert.equal(isSubstantiveClue('ちょっと'), false);
+    assert.equal(isSubstantiveClue('これ'), false);
+
+    const enTokens = tokenize('I really love drinking iced matcha latte');
+    assert.equal(enTokens.has('matcha'), true);
+    assert.equal(enTokens.has('latte'), true);
+    assert.equal(enTokens.has('really'), false);
+
+    // 3. Casual filler small-talk never falls back to filler matching
+    const now = Date.UTC(2026, 11, 7, 12, 0, 0);
+    const pcMem = rememberMemory({ text: '這個東西我們之前聊過，主人買了一台新電腦', importance: 0.7 }, { root, now });
+    assert.equal(pcMem.ok, true);
+    const smallTalk = recallMemories('對啊我也覺得這個東西有點這樣，我們等一下再說', { root, now: now + 1000 });
+    assert.equal(smallTalk.selected.length, 0);
+
+    // Specific query still recalls the right memory cleanly
+    const pcHit = recallMemories('之前說要買的新電腦怎麼樣了', { root, now: now + 2000 });
+    assert.ok(pcHit.selected.some((r) => r.m.id === pcMem.memory.id));
+
+    // 4. Broad high-DF single-word hit is rejected unless paired with a specific clue
+    const broadTopics = [
+      '專案進度已經開會確認完成',
+      '專案預算表已經寄給客戶',
+      '專案簡報明天早上要報告',
+      '專案海報設計改用深藍配色',
+      '專案時程往後順延三天',
+      '專案檔案都整理到雲端硬碟',
+      '專案測試報告全部綠燈通過',
+    ];
+    let posterId = '';
+    for (let i = 0; i < broadTopics.length; i++) {
+      const r = rememberMemory({ text: broadTopics[i], importance: 0.6 }, { root, now: now + (i + 3) * 1000 });
+      if (broadTopics[i].includes('海報')) posterId = r.memory.id;
+    }
+    const broadOnly = recallMemories('今天專案好忙喔', { root, now: now + 20_000 });
+    assert.equal(broadOnly.selected.length, 0);
+
+    const specificPair = recallMemories('那個專案海報的配色是什麼', { root, now: now + 21_000 });
+    assert.ok(specificPair.selected.some((r) => r.m.id === posterId));
   });
 });

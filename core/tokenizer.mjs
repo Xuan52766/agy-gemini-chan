@@ -1,193 +1,263 @@
 /**
- * @fileoverview Chinese dictionary FMM tokenizer, EN/ZH stop-word filter,
- * adaptive per-session speech ruler (說話尺), and IDF rarity / similarity scorer
- * ported from `dsh-fish-memory`.
+ * @fileoverview Zero-dependency multilingual tokenizer powered by Node.js built-in `Intl.Segmenter`
+ * (Traditional/Simplified Chinese, English, Japanese), curated multilingual stop-word filtering,
+ * bounded OOV proper-noun gluing, adaptive per-session speech ruler (說話尺), and IDF rarity / similarity scoring.
  */
-
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { getDataPaths } from './storage.mjs';
-
-const EN_STOPS = new Set([
-  'the', 'and', 'for', 'are', 'but', 'not', 'you', 'all', 'can', 'her', 'was',
-  'one', 'our', 'out', 'has', 'his', 'how', 'man', 'new', 'now', 'old', 'see',
-  'two', 'way', 'who', 'did', 'its', 'let', 'put', 'say', 'she', 'too', 'use',
-  'that', 'with', 'have', 'this', 'will', 'your', 'from', 'they', 'know', 'want',
-  'been', 'good', 'much', 'some', 'time', 'very', 'when', 'come', 'here', 'just',
-  'like', 'long', 'make', 'many', 'over', 'such', 'take', 'than', 'them', 'well',
-  'were', 'what',
-]);
-
-// Single-character function words filtered out when falling back to characters
-const SINGLE_STOP_CHARS = new Set([
-  ...'的了在是我有和就都不人一上個中大為來以到說時要就出會可也你對生能而子那得於著下自之年過發後作裡用道行所然家種事成方多經麼去法學如都同現當沒動面起看定天分還進好小部其些主樣理心她本前開但因只從想實日軍者意無力它與長把機十民第公此已工使情明性知全三又關點正業外將兩高間由問很最重並物手應戰向頭文體政美相見被利什二等產或新己制身果加西斯月話合回特代內信表化老給世位次度門任常先海通教兒原東聲提立及比員解水名真論處走義各入幾口認條平系氣題活爾更別打女變四神總何電數安少報才結反受目太量再感建務做接必場件計管期市直德資命山金指克許統區保至隊形社便空決治展馬科司五基眼書非則聽白卻界達光放強即像難且權思王象完設式色路記南品住告類求據程北邊死張該交規萬取拉格望覺術領共確傳師觀清麻快',
-]);
 
 export const REPEAT_CANDIDATE_THRESHOLD = 0.75;
 export const TRUE_DUPLICATE_THRESHOLD = 0.85;
 export const RECALL_DUPLICATE_THRESHOLD = 0.8;
 
-let cachedDict = null;
-let maxWordLen = 8;
+const SEG_ZH = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+  ? new Intl.Segmenter('zh-Hant', { granularity: 'word' })
+  : null;
+
+const SEG_JA = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+  ? new Intl.Segmenter('ja', { granularity: 'word' })
+  : null;
+
+const CJK_RE = /^[\u4e00-\u9fff\u3400-\u4dbf]+$/;
+const HAS_KANA_RE = /[\u3040-\u30ff]/;
+const KATAKANA_RE = /^[\u30a0-\u30ff\u30fc]+$/;
+const HIRAGANA_RE = /^[\u3040-\u309f]+$/;
+const ASCII_WORD_RE = /^[a-z0-9]+$/;
+
+// Single-character grammatical particles / pronouns / auxiliaries (Traditional + Simplified)
+export const SINGLE_STOP_CHARS = new Set([
+  ...'的了地得著着過过在是有為为被把給给讓让將将從从到向往對对跟和與与及或也都很太最更就才會会要能可想敢應应須须該该不沒没無无非別别勿我你他她它咱這这那其此某各每誰谁哪啥怎麼么嗎吗呢吧啊喔哦呀啦嘛咧哈嗯呃唉唷呦之於于以而但卻却若如雖虽因所又再已曾剛刚正先還还只僅仅並并既仍個个們们裡里做去來来看說说問问聽听叫讓找用上下前後內外大小多少好真挺蠻蛮超滿满一點点些次件條条種种樣样事兒儿時时候分秒',
+]);
+
+// Trailing particles that `Intl.Segmenter` occasionally attaches to a 1-char word (e.g. `她的`, `我的`)
+const TRAILING_PARTICLES = new Set([...'的了嗎吗呢吧啊喔哦呀啦嘛咧著着過过']);
+
+// English stop words (lowercase)
+export const EN_STOP_WORDS = new Set([
+  'the', 'and', 'for', 'are', 'but', 'not', 'you', 'all', 'can', 'her', 'was',
+  'one', 'our', 'out', 'has', 'his', 'how', 'new', 'now', 'old', 'see', 'two',
+  'way', 'who', 'did', 'its', 'let', 'put', 'say', 'she', 'too', 'use', 'that',
+  'with', 'have', 'this', 'will', 'your', 'from', 'they', 'know', 'want', 'been',
+  'good', 'much', 'some', 'time', 'very', 'when', 'come', 'here', 'just', 'like',
+  'long', 'make', 'many', 'over', 'such', 'take', 'than', 'them', 'well', 'were',
+  'what', 'into', 'only', 'then', 'also', 'more', 'about', 'after', 'before',
+  'other', 'which', 'their', 'there', 'would', 'could', 'should', 'using', 'used',
+  'really', 'still', 'think', 'thing', 'things', 'going', 'doing', 'maybe',
+  'actually', 'pretty', 'quite', 'always', 'never', 'often', 'today', 'yesterday',
+  'tomorrow', 'tonight', 'morning', 'evening', 'night', 'hello', 'yeah', 'okay',
+  'thanks', 'thank', 'please', 'sorry', 'yes', 'nope', 'hmm',
+]);
+
+// Japanese stop words / common fillers & particles
+export const JA_STOP_WORDS = new Set([
+  'これ', 'それ', 'あれ', 'どれ', 'ここ', 'そこ', 'あそこ', 'どこ', 'この', 'その', 'あの', 'どの',
+  'こと', 'もの', 'とき', 'ところ', 'ため', 'よう', 'ほう', 'わけ', 'はず', 'まま',
+  'わたし', 'ぼく', 'おれ', 'あなた', 'きみ', 'かれ', 'かのじょ', 'みんな', 'じぶん',
+  '私', '僕', '俺', '自分', '相手', '今日', '昨日', '明日', '今', '最近', '昨日', '夕方', '朝', '夜',
+  'する', 'した', 'して', 'できる', 'ある', 'いる', 'なる', 'ない', 'いい', 'よい', 'すごい',
+  'とても', 'すごく', 'ちょっと', 'すこし', 'もっと', 'ずっと', 'いつも', 'たまに', 'たぶん',
+  'やっぱり', 'やはり', 'ほんとう', '本当に', 'たぶん', 'みたい', 'らしい', 'かも', 'かな',
+  'でも', 'けど', 'けれど', 'しかし', 'だから', 'なので', 'そして', 'それに', 'あと', 'また',
+  'から', 'まで', 'より', 'ほど', 'だけ', 'しか', 'など', 'って', 'という', 'です', 'ます',
+  'でした', 'ました', 'ません', 'じゃない', 'だけど', 'ですね', 'ですよ', 'ますね',
+  'ありがとう', 'おはよう', 'こんにちは', 'こんばんは', 'おやすみ', 'ごめん', 'うん', 'はい', 'ええ',
+]);
+
+// Everyday Chinese conversational fillers, pronouns, conjunctions, time adverbs, and vague verbs
+// (both Traditional and Simplified forms included directly — no brittle T2S lookup required)
+export const COMMON_STOP_WORDS = new Set([
+  // Pronouns & generic roles
+  '我們', '我们', '你們', '你们', '他們', '他们', '她們', '她们', '它們', '它们',
+  '自己', '大家', '對方', '对方', '別人', '别人', '人家', '主人', '本人', '彼此', '互相',
+  '這個', '这个', '那個', '那个', '這些', '这些', '那些', '這裡', '这里', '那裡', '那里',
+  '這兒', '这儿', '那兒', '那儿', '這樣', '这样', '那樣', '那样', '這麼', '这么', '那麼', '那么',
+  '什麼', '什么', '怎麼', '怎么', '怎樣', '怎样', '怎麼樣', '怎么样', '為什麼', '为什么',
+  '哪裡', '哪里', '哪兒', '哪儿', '哪個', '哪个', '哪些', '誰的', '谁的', '幾個', '几个', '多少',
+  // Modals, auxiliaries, vague verbs
+  '可以', '可能', '能夠', '能够', '應該', '应该', '必須', '必须', '需要', '想要', '希望',
+  '願意', '愿意', '打算', '準備', '准备', '開始', '开始', '繼續', '继续', '完成', '進行', '进行',
+  '使用', '透過', '通过', '成為', '成为', '變成', '变成', '得到', '拿到', '放到', '來到', '来到',
+  '覺得', '觉得', '感覺', '感觉', '認為', '认为', '以為', '以为', '知道', '了解', '瞭解',
+  '發現', '发现', '看到', '看見', '看见', '聽到', '听到', '聽見', '听见', '想到', '想起',
+  '記得', '记得', '忘記', '忘记', '喜歡', '喜欢', '討厭', '讨厌', '害怕', '擔心', '担心',
+  '說話', '说话', '講話', '讲话', '告訴', '告诉', '回答', '回覆', '回复', '回應', '回应',
+  '問問', '问问', '看看', '聽聽', '听听', '想想', '試試', '试试', '聊聊', '幫我', '帮我',
+  '幫忙', '帮忙', '處理', '处理', '解決', '解决', '確認', '确认', '決定', '决定', '選擇', '选择',
+  '沒有', '没有', '不是', '就是', '都是', '也是', '還是', '还是', '只是', '不會', '不会',
+  '不能', '不要', '不用', '不行', '不可', '不夠', '不够', '不好', '不錯', '不错', '還好', '还好',
+  '可以嗎', '可以吗', '好嗎', '好吗', '對吧', '对吧', '是嗎', '是吗', '真的嗎', '真的吗',
+  '回來', '回来', '回去', '出來', '出来', '進去', '进去', '起來', '起来', '下來', '下来',
+  '過去', '过去', '過來', '过来', '上去', '下去', '再去', '再來', '再来', '先去', '剛去', '刚去',
+  // Conjunctions & discourse markers
+  '因為', '因为', '所以', '但是', '可是', '不過', '不过', '然而', '雖然', '虽然', '儘管', '尽管',
+  '如果', '要是', '假如', '只要', '只有', '除非', '無論', '无论', '不管', '而且', '並且', '并且',
+  '以及', '或者', '同時', '同时', '另外', '此外', '其實', '其实', '原來', '原来', '本來', '本来',
+  '原本', '結果', '结果', '最後', '最后', '終於', '终于', '總之', '总之', '反正', '甚至',
+  '的話', '的话', '否則', '否则', '不然', '要不然', '於是', '于是', '因此', '因而', '接著', '接着',
+  '然後', '然后', '順便', '顺便', '難道', '难道', '乾脆', '干脆', '算了', '好吧', '對啊', '对啊',
+  '是啊', '嗯嗯', '哈哈', '哈哈哈', '呵呵', '喔喔', '好喔', '好的', '沒事', '没事', '沒關係', '没关系',
+  '謝謝', '谢谢', '抱歉', '不好意思', '對不起', '对不起', '早安', '午安', '晚安', '你好', '嗨嗨',
+  // Frequency, degree & manner adverbs
+  '一直', '總是', '总是', '經常', '经常', '常常', '偶爾', '偶尔', '有時', '有时', '有時候', '有时候',
+  '每天', '每次', '平時', '平时', '平常', '通常', '一般', '大概', '也許', '也许', '應該', '应该',
+  '確實', '确实', '真的', '非常', '特別', '特别', '比較', '比较', '稍微', '有點', '有点',
+  '一點', '一点', '一點點', '一点点', '一些', '很多', '不少', '全部', '所有', '完全', '幾乎', '几乎',
+  '差不多', '直接', '馬上', '马上', '立刻', '趕快', '赶快', '慢慢', '輕輕', '轻轻', '悄悄', '偷偷',
+  '一起', '單獨', '单独', '突然', '忽然', '剛剛', '刚刚', '剛才', '刚才', '已經', '已经', '正在',
+  '快要', '將要', '将要', '仍然', '依然', '還是', '还是', '再度', '再次', '重新', '一樣', '一样',
+  '同樣', '同样', '不同', '其他', '其它', '另外', '剩下', '其餘', '其余', '大概', '大約', '大约',
+  // Generic time words
+  '時候', '时候', '時間', '时间', '今天', '今日', '昨天', '昨日', '昨晚', '明天', '明日', '後天', '后天',
+  '前天', '隔天', '現在', '现在', '目前', '以前', '以後', '以后', '之前', '之後', '之后', '最近',
+  '後來', '后来', '當時', '当时', '當天', '当天', '那天', '這天', '这天', '這幾天', '这几天',
+  '前幾天', '前几天', '前陣子', '前阵子', '上週', '上周', '下週', '下周', '這週', '这周',
+  '早上', '上午', '中午', '下午', '傍晚', '晚上', '夜晚', '今晚', '今早', '半夜', '凌晨',
+  '一次', '兩次', '两次', '多次', '第一', '第一次', '第二次', '一下', '一會', '一会', '一會兒', '一会儿',
+  '等一下', '等會', '等会', '待會', '待会', '一下子',
+  // Generic quantifiers & vague nouns
+  '一個', '一个', '兩個', '两个', '三個', '三个', '幾個', '几个', '每個', '每个', '某個', '某个',
+  '一種', '一种', '一件', '一條', '一条', '一句', '一段', '一份', '一些', '一半', '一堆', '一群',
+  '東西', '东西', '事情', '問題', '问题', '情況', '情况', '狀況', '状况', '方式', '方法',
+  '地方', '方面', '內容', '内容', '部分', '原因', '理由', '目的', '意思', '意義', '意义',
+  '關係', '关系', '狀態', '状态', '模式', '規則', '规则', '細節', '细节', '紀錄', '记录', '記錄',
+  '對話', '对话', '聊天', '文字', '訊息', '消息', '名字', '名稱', '名称', '感覺', '感觉',
+  '裡面', '里面', '外面', '上面', '下面', '前面', '後面', '后面', '旁邊', '旁边', '附近', '中間', '中间',
+  ...EN_STOP_WORDS,
+  ...JA_STOP_WORDS,
+]);
 
 /**
- * Loads `dict.txt` (`<word> <freq> <pos>`) from `data/dict/` once per process.
- */
-export function loadChineseDict(root) {
-  if (cachedDict) return cachedDict;
-  const { dictDir } = getDataPaths(root);
-  const dictPath = join(dictDir, 'dict.txt');
-  const set = new Set();
-  let maxL = 2;
-  if (existsSync(dictPath)) {
-    const raw = readFileSync(dictPath, { encoding: 'utf-8' });
-    for (const line of raw.split(/\r?\n/)) {
-      const sp = line.indexOf(' ');
-      const word = (sp > 0 ? line.slice(0, sp) : line).trim();
-      if (!word) continue;
-      set.add(word);
-      if (word.length > maxL && word.length <= 16) maxL = word.length;
-    }
-  }
-  cachedDict = set;
-  maxWordLen = maxL;
-  return cachedDict;
-}
-
-let cachedCommonFreq = null;
-let commonCutoff = 0;
-let commonFreqIsRankBucket = true;
-
-// Common Traditional -> Simplified mapping so Traditional queries match Simplified `dict.txt` / `freq.txt`
-const T2S_PAIRS =
-  '萬万與与專专業业東东兩两嚴严臨临為为麗丽舉举義义樂乐習习書书亂乱爭争於于亞亚產产親亲億亿僅仅從从價价優优傳传傷伤備备兒儿內内關关興兴養养寫写軍军農农準准幾几擊击別别刪删劃划創创劇剧劑剂務务勝胜勞劳勢势區区協协單单衛卫卻却歷历壓压厭厌參参雙双變变號号聽听啟启嗎吗員员響响團团園园國国圖图圓圆場场報报塊块壞坏聲声處处複复夠够夢梦獎奖婦妇媽妈學学寧宁實实審审寬宽寶宝將将對对導导層层屬属歲岁島岛師师帳帐帶带幫帮廣广廳厅張张強强歸归錄录徹彻徵征憶忆應应懷怀態态總总慣惯愛爱憲宪戲戏戰战戶户擴扩掃扫揚扬換换損损據据擬拟擾扰攝摄擺摆攜携敗败敘叙數数斷断無无舊旧時时會会術术機机殺杀雜杂權权條条來来構构標标樣样檢检檔档歡欢氣气決决沒没測测溫温滅灭滿满漢汉漸渐燈灯燒烧營营熱热獨独獻献現现環环畫画異异當当發发監监盤盘盡尽確确碼码禮礼離离種种稱称積积穩稳窮穷競竞筆笔簡简簽签約约紅红級级紀纪紙纸紛纷納纳純纯組组終终結结給给統统絲丝經经綜综綠绿維维網网緊紧緒绪線线練练編编緩缓縮缩績绩續续纖纤聯联職职肅肃臉脸腳脚腦脑節节範范藥药蘇苏蘋苹虛虚補补裝装製制見见規规視视覺觉覽览觀观觸触計计訂订訊讯討讨訓训託托記记設设許许訴诉診诊註注証证評评詞词詢询試试詩诗話话該该詳详語语誤误說说誰谁課课調调談谈請请論论諸诸諾诺謀谋謂谓講讲謝谢證证識识警警譯译議议護护讀读讓让讚赞負负財财貢贡貧贫貨货販贩貪贪貫贯責责貴贵買买貸贷費费貼贴貿贸賀贺資资賣卖質质賞赏賢贤賬账賴赖賺赚賽赛贈赠贊赞贏赢趕赶趙赵趨趋躍跃車车軌轨軒轩軟软較较載载輔辅輕轻輝辉輩辈輪轮輯辑輸输轉转辭辞辦办這这連连進进過过達达違违遠远適适選选遺遗還还邁迈邏逻鄉乡郵邮鄭郑鄰邻醫医釋释針针釣钓鈴铃銀银銅铜銘铭銷销鋁铝鋒锋鋪铺鋼钢錢钱錯错鍋锅鍵键鍾钟鎮镇鏡镜鐘钟鐵铁鑑鉴長长門门閉闭開开閒闲間间悶闷閘闸鬧闹聞闻閣阁閱阅闊阔防防陣阵陰阴陳陈陸陆陽阳階阶際际隨随險险隱隐隻只雞鸡難难雲云電电霧雾靈灵靜静頁页頂顶項项順顺須须預预頑顽頓顿領领頭头頻频顆颗題题額额顏颜願愿類类顧顾顯显風风飄飘飛飞飯饭飲饮飾饰飽饱餐餐餘余館馆馬马駐驻駕驾駛驶驗验驚惊體体髮发魚鱼鮮鲜鳥鸟鳴鸣鳳凤鴨鸭鴻鸿鵝鹅點点黨党齊齐齒齿齡龄龍龙龜龟貓猫';
-const T2S_MAP = new Map();
-for (let i = 0; i + 1 < T2S_PAIRS.length; i += 2) {
-  T2S_MAP.set(T2S_PAIRS[i], T2S_PAIRS[i + 1]);
-}
-
-/**
- * Lightweight Traditional -> Simplified character fold for matching Simplified `dict.txt` / `freq.txt`.
- */
-export function toSimplifiedApprox(text) {
-  let out = '';
-  for (const ch of String(text || '')) out += T2S_MAP.get(ch) || ch;
-  return out;
-}
-
-/**
- * Loads common-word frequency table (`freq.txt`) to distinguish general filler words
- * from substantive rare clues during memory recall and Xingxi bridge extraction.
- * Note: bundled `freq.txt` stores Zipf-like rank buckets (`0` = most common .. `62` = rarest in top-20k).
- */
-export function loadCommonWords(root) {
-  if (cachedCommonFreq) return cachedCommonFreq;
-  const { dictDir } = getDataPaths(root);
-  const freqPath = join(dictDir, 'freq.txt');
-  const map = new Map();
-  let maxVal = 0;
-  if (existsSync(freqPath)) {
-    const raw = readFileSync(freqPath, { encoding: 'utf-8' });
-    for (const line of raw.split(/\r?\n/)) {
-      const parts = line.trim().split(/\s+/);
-      if (parts.length < 2) continue;
-      const w = parts[0];
-      const f = Number(parts[1]);
-      if (w && Number.isFinite(f)) {
-        map.set(w, f);
-        if (f > maxVal) maxVal = f;
-      }
-    }
-  }
-  cachedCommonFreq = map;
-  if (maxVal > 0 && maxVal <= 100) {
-    // Rank-bucket format (0..62, smaller = more common): <=46 covers everyday fillers
-    commonFreqIsRankBucket = true;
-    commonCutoff = 46;
-  } else {
-    // Raw document-count format (larger = more common)
-    commonFreqIsRankBucket = false;
-    commonCutoff = Math.max(500, maxVal * 0.005);
-  }
-  return cachedCommonFreq;
-}
-
-/**
- * Normalizes punctuation/casing while keeping CJK, ASCII letters, and digits.
+ * Normalizes punctuation and ASCII casing while preserving CJK, Hiragana, Katakana, ASCII letters, and digits.
  */
 export function normalizeText(s) {
   return String(s || '')
     .toLowerCase()
-    .replace(/[\s，。、！？,.!?;；:："'「」『』（）()【】\[\]<>《》~～\-—_]+/g, ' ')
+    .replace(/[\s，。、！？,.!?;；:："'「」『』（）()【】\[\]<>《》~～\-—_／/\\|@#%^&*+=`]+/g, ' ')
     .trim();
 }
 
 /**
- * FMM greedy longest-match dictionary segmentation with single-character fallback
- * plus `dsh-fish-memory` v1.6.2 proper-noun sliding window (`補專名`: 2..4 char
- * windows across consecutive non-dictionary single characters such as 「星礫」「雲喵」).
+ * Segments a string into clean multilingual tokens using Node.js built-in `Intl.Segmenter`
+ * with bounded OOV proper-noun gluing (2..4 adjacent non-stopword single CJK characters, e.g. `星礫`, `拿鐵`)
+ * and katakana loanword joining (e.g. `ラテ`).
  */
-export function tokenize(s, root) {
-  const dict = loadChineseDict(root);
+export function tokenize(s) {
   const out = new Set();
   const clean = normalizeText(s);
-  for (const m of clean.matchAll(/[a-z0-9]{2,}/g)) {
-    if (!EN_STOPS.has(m[0])) out.add(m[0]);
-  }
-  for (const run of clean.match(/[\u4e00-\u9fa5]+/g) || []) {
-    const segs = [];
-    let i = 0;
-    while (i < run.length) {
-      let matchLen = 0;
-      const upper = Math.min(maxWordLen, run.length - i);
-      for (let n = upper; n >= 2; n--) {
-        if (dict.has(run.slice(i, i + n))) {
-          matchLen = n;
-          break;
-        }
-      }
-      if (matchLen > 0) {
-        const word = run.slice(i, i + matchLen);
-        out.add(word);
-        segs.push({ start: i, end: i + matchLen, isDict: true });
-        i += matchLen;
+  if (!clean) return out;
+
+  const segEngine = HAS_KANA_RE.test(clean) ? (SEG_JA || SEG_ZH) : SEG_ZH;
+  const rawSegs = segEngine
+    ? [...segEngine.segment(clean)].filter((x) => x.isWordLike)
+    : [...clean.matchAll(/[a-z0-9]{2,}|[\u30a0-\u30ff\u30fc]{2,}|[\u3040-\u309f]{2,}|[\u4e00-\u9fff\u3400-\u4dbf]/g)]
+        .map((m) => ({ segment: m[0], index: m.index || 0 }));
+
+  // Track adjacent OOV single-char CJK tokens and adjacent Katakana tokens by original character span
+  const cjkSingles = [];
+  let kataBuf = '';
+  let kataEnd = -1;
+
+  const flushKata = () => {
+    if (kataBuf.length >= 2 && !JA_STOP_WORDS.has(kataBuf)) {
+      out.add(kataBuf);
+    }
+    kataBuf = '';
+    kataEnd = -1;
+  };
+
+  for (const item of rawSegs) {
+    const tok = item.segment;
+    const start = item.index;
+    const end = start + tok.length;
+
+    // Contiguous Katakana joining (e.g. `ラ` + `テ` -> `ラテ`)
+    if (KATAKANA_RE.test(tok)) {
+      if (kataBuf && start === kataEnd) {
+        kataBuf += tok;
       } else {
-        const ch = run[i];
-        if (!SINGLE_STOP_CHARS.has(ch)) out.add(ch);
-        segs.push({ start: i, end: i + 1, isDict: false });
-        i += 1;
+        flushKata();
+        kataBuf = tok;
       }
+      kataEnd = end;
+      continue;
+    }
+    if (kataBuf) flushKata();
+
+    // ASCII / alphanumeric words
+    if (ASCII_WORD_RE.test(tok)) {
+      if (tok.length >= 2 && !EN_STOP_WORDS.has(tok)) {
+        out.add(tok);
+      }
+      continue;
     }
 
-    // dsh-fish-memory v1.6.2 `補專名`: consecutive single-char fallbacks form 2..4 char OOV proper noun tokens
-    let a = 0;
-    while (a < segs.length) {
-      if (segs[a].isDict) {
-        a += 1;
+    // Pure Hiragana words (drop 1-char particles and common Japanese fillers)
+    if (HIRAGANA_RE.test(tok)) {
+      if (tok.length >= 2 && !JA_STOP_WORDS.has(tok)) {
+        out.add(tok);
+      }
+      continue;
+    }
+
+    // Pure CJK tokens
+    if (CJK_RE.test(tok)) {
+      if (tok.length === 1) {
+        if (!SINGLE_STOP_CHARS.has(tok)) {
+          out.add(tok);
+          cjkSingles.push({ tok, start, end });
+        }
         continue;
       }
-      let b = a + 1;
-      while (b < segs.length && !segs[b].isDict) b += 1;
-      if (b - a >= 2) {
-        for (let p = a; p < b; p++) {
-          for (let w = 2; w <= 4 && p + w <= b; w++) {
-            out.add(run.slice(segs[p].start, segs[p + w - 1].end));
-          }
+
+      // Strip possessive/particle 2-char combos produced by ICU (e.g. `她的`, `我的`, `是的`, `貓的`)
+      if (tok.length === 2 && TRAILING_PARTICLES.has(tok[1])) {
+        if (!SINGLE_STOP_CHARS.has(tok[0])) {
+          out.add(tok[0]);
         }
+        continue;
       }
-      a = b;
+
+      out.add(tok);
+      continue;
+    }
+
+    // Mixed tokens (e.g. Kanji+Hiragana verbs/nouns like `飲み物`, or alphanumeric+CJK)
+    if (tok.length >= 2 && !JA_STOP_WORDS.has(tok) && !COMMON_STOP_WORDS.has(tok)) {
+      out.add(tok);
     }
   }
+  if (kataBuf) flushKata();
+
+  // Bounded OOV proper-noun gluing: ONLY glue strictly adjacent non-stopword single CJK characters
+  // (e.g. `星`+`礫` -> `星礫`, `拿`+`鐵` -> `拿鐵`, `團`+`子` -> `團子`) without ever crossing normal words.
+  let a = 0;
+  while (a < cjkSingles.length) {
+    let b = a + 1;
+    while (b < cjkSingles.length && cjkSingles[b].start === cjkSingles[b - 1].end) {
+      b += 1;
+    }
+    if (b - a >= 2) {
+      for (let p = a; p < b; p++) {
+        let glued = cjkSingles[p].tok;
+        for (let w = 2; w <= 4 && p + w <= b; w++) {
+          glued += cjkSingles[p + w - 1].tok;
+          out.add(glued);
+        }
+      }
+    }
+    a = b;
+  }
+
   return out;
 }
 
 /**
  * Computes memory-bank document frequency map `df` normalized for 0..1 IDF rarity.
  */
-export function buildRarityTable(memories, root) {
+export function buildRarityTable(memories) {
   const df = new Map();
+  let count = 0;
   for (const m of memories) {
     if (!m || m.replacedBy || m.已被取代 || m.superseded) continue;
+    count += 1;
     const surface =
       String(m.text || '') +
       ' ' +
@@ -196,11 +266,10 @@ export function buildRarityTable(memories, root) {
       (Array.isArray(m.related) ? m.related.join(' ') : '') +
       ' ' +
       (Array.isArray(m.keywords) ? m.keywords.join(' ') : '');
-    for (const k of tokenize(surface, root)) {
+    for (const k of tokenize(surface)) {
       df.set(k, (df.get(k) || 0) + 1);
     }
   }
-  const count = memories.filter((m) => m && !m.replacedBy && !m.已被取代 && !m.superseded).length;
   df.totalCount = count;
   df.top = Math.log((count + 1) / 2);
   return df;
@@ -219,16 +288,30 @@ export function wordRarity(df, word) {
 }
 
 /**
- * Returns true if `word` is NOT an ultra-common corpus filler word.
- * Supports both Simplified and Traditional Chinese via `toSimplifiedApprox`.
+ * Returns true if `word` is a substantive topic clue rather than a common conversational filler
+ * or grammatical stop-word across Traditional/Simplified Chinese, English, and Japanese.
  */
-export function isSubstantiveClue(word, root) {
-  const freq = loadCommonWords(root);
-  const w = String(word || '').trim();
+export function isSubstantiveClue(word) {
+  const w = String(word || '').trim().toLowerCase();
   if (!w) return false;
-  const f = freq.get(w) ?? freq.get(toSimplifiedApprox(w));
-  if (f === undefined) return true;
-  return commonFreqIsRankBucket ? f > commonCutoff : f < commonCutoff;
+  if (COMMON_STOP_WORDS.has(w)) return false;
+  if (/^\d{1,2}$/.test(w)) return false;
+  if (w.length === 1) {
+    if (ASCII_WORD_RE.test(w)) return false;
+    if (HIRAGANA_RE.test(w) || KATAKANA_RE.test(w)) return false;
+    return !SINGLE_STOP_CHARS.has(w);
+  }
+  if (w.length === 2 && CJK_RE.test(w)) {
+    if (SINGLE_STOP_CHARS.has(w[0]) && SINGLE_STOP_CHARS.has(w[1])) return false;
+  }
+  return true;
+}
+
+/**
+ * Inverse convenience helper used by star-graph bridge filtering.
+ */
+export function isCommonWord(word) {
+  return !isSubstantiveClue(word);
 }
 
 /**
@@ -252,15 +335,16 @@ export function textSimilarity(setA, setB) {
  * Returns `Infinity` until at least 20 user utterances have been observed so small
  * sessions are never over-filtered.
  */
-export function queryInformationScore(ruler, query, df, root) {
+export function queryInformationScore(ruler, query, df) {
   const n = Number(ruler?.n || 0);
   if (n < 20) return Infinity;
   const top = Math.log(n + 1);
   if (!(top > 0)) return Infinity;
   const dfMap = ruler?.df || {};
-  const rawTokens = [...tokenize(query, root)];
+  const rawTokens = [...tokenize(query)].filter((k) => isSubstantiveClue(k));
   const multiTokens = rawTokens.filter((k) => String(k).length > 1);
   const tokens = multiTokens.length ? multiTokens : rawTokens;
+  if (!tokens.length) return 0;
   let sum = 0;
   for (const k of tokens) {
     if (!df.get(k)) continue;
@@ -272,13 +356,13 @@ export function queryInformationScore(ruler, query, df, root) {
 /**
  * Updates persisted user speech ruler (`n`, `df`) with one genuine human utterance.
  */
-export function recordSpeechSample(ruler, text, root) {
+export function recordSpeechSample(ruler, text) {
   const clean = String(text || '').trim();
   if (!clean || clean.length > 1000) return ruler;
   const next = ruler && typeof ruler === 'object' ? ruler : { n: 0, df: {} };
   if (!next.df || typeof next.df !== 'object') next.df = {};
   next.n = (Number(next.n) || 0) + 1;
-  for (const k of tokenize(clean, root)) {
+  for (const k of tokenize(clean)) {
     next.df[k] = (Number(next.df[k]) || 0) + 1;
   }
   return next;

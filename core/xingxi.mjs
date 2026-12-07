@@ -31,7 +31,7 @@ import {
   writeTextAtomic,
 } from './storage.mjs';
 import { extractTelegramCleanUserText } from './telegram.mjs';
-import { loadChineseDict, loadCommonWords, tokenize, toSimplifiedApprox } from './tokenizer.mjs';
+import { isCommonWord, tokenize } from './tokenizer.mjs';
 import {
   analyzeWikiGaps,
   buildWikiGapReport,
@@ -584,17 +584,11 @@ const BRIDGE_STOP_WORDS = new Set([
   'the', 'and', 'for', 'are', 'but', 'not', 'you', 'all', 'can', 'her', 'was', 'one', 'our', 'out', 'has', 'his', 'how', 'new', 'now', 'old', 'see', 'two', 'way', 'who', 'did', 'its', 'let', 'put', 'say', 'she', 'too', 'use', 'that', 'with', 'have', 'this', 'will', 'your', 'from', 'they', 'know', 'want', 'been', 'good', 'much', 'some', 'time', 'very', 'when', 'come', 'here', 'just', 'like', 'long', 'make', 'many', 'over', 'such', 'take', 'than', 'them', 'well', 'were', 'what', 'into', 'only', 'then', 'also', 'more', 'about', 'after', 'before', 'other', 'which', 'their', 'there', 'would', 'could', 'should', 'using', 'used', 'file', 'files', 'code', 'data', 'true', 'false', 'null', 'none', 'http', 'https', 'www', 'com', 'org', 'net', 'md', 'js', 'mjs', 'ts', 'json', 'html', 'css', 'txt', 'png', 'jpg', 'svg',
 ]);
 
-function isCommonBridgeFiller(word, simp, freqMap) {
-  if (BRIDGE_STOP_WORDS.has(word) || BRIDGE_STOP_WORDS.has(simp)) return true;
-  if (!freqMap || !freqMap.size) return false;
-  const rank = freqMap.get(word) ?? freqMap.get(simp);
-  if (rank === undefined) return false;
-  // `freq.txt` stores Zipf-like rank buckets (0 = most common, 62 = rarest in top-20k).
-  // Filter everyday common 2-char words (<= 46) and ultra-common 3+ char words (<= 38).
-  return word.length <= 2 ? rank <= 46 : rank <= 38;
+function isCommonBridgeFiller(word) {
+  return BRIDGE_STOP_WORDS.has(word) || isCommonWord(word);
 }
 
-function extractBridgeTerms(text, dict, freqMap) {
+function extractBridgeTerms(text) {
   const out = new Map(); // normalized key -> { display, isDict, isEn, isCompound }
   const clean = String(text || '')
     .replace(/https?:\/\/\S+/gi, ' ')
@@ -612,7 +606,7 @@ function extractBridgeTerms(text, dict, freqMap) {
     }
   }
 
-  // 2. Chinese word segmentation (Intl.Segmenter + dict/freq filter + bounded proper-noun gluing)
+  // 2. Chinese word segmentation (Intl.Segmenter + shared multilingual stopword filter + bounded proper-noun gluing)
   for (const run of clean.match(/[\u4e00-\u9fa5]+/g) || []) {
     const toks = BRIDGE_SEGMENTER
       ? [...BRIDGE_SEGMENTER.segment(run)].filter((x) => x.isWordLike).map((x) => x.segment)
@@ -621,8 +615,7 @@ function extractBridgeTerms(text, dict, freqMap) {
     for (const t of toks) {
       if (t.length < 2 || t.length > 6) continue;
       if (BRIDGE_EDGE_STOP_CHARS.has(t[0]) || BRIDGE_EDGE_STOP_CHARS.has(t[t.length - 1])) continue;
-      const simp = toSimplifiedApprox(t);
-      if (isCommonBridgeFiller(t, simp, freqMap)) continue;
+      if (isCommonBridgeFiller(t)) continue;
       out.set(t, { display: t, isDict: true, isEn: false, isCompound: false });
     }
 
@@ -635,25 +628,21 @@ function extractBridgeTerms(text, dict, freqMap) {
       for (let j = i + 1; j < toks.length && j < i + 4; j++) {
         const next = toks[j];
         buf += next;
-        if (buf.length > 5) break;
+        if (buf.length > 4) break;
         if (buf.length < 2) continue;
-        // Disallow 5-char mashups unless the full 5-char phrase is in the dictionary
-        const simp = toSimplifiedApprox(buf);
-        const inDict = Boolean(dict && (dict.has(buf) || dict.has(simp)));
-        if (buf.length > 4 && !inDict) break;
         if (BRIDGE_STOP_WORDS.has(next) || BRIDGE_EDGE_STOP_CHARS.has(buf[buf.length - 1])) continue;
         let badInner = false;
         for (let k = i + 1; k < j; k++) {
           const mid = toks[k];
-          if (mid.length >= 2 && (BRIDGE_STOP_WORDS.has(mid) || BRIDGE_STOP_WORDS.has(toSimplifiedApprox(mid)))) {
+          if (mid.length >= 2 && isCommonBridgeFiller(mid)) {
             badInner = true;
             break;
           }
         }
         if (badInner) break;
-        if (isCommonBridgeFiller(buf, simp, freqMap)) continue;
+        if (isCommonBridgeFiller(buf)) continue;
         if (!out.has(buf)) {
-          out.set(buf, { display: buf, isDict: inDict, isEn: false, isCompound: true });
+          out.set(buf, { display: buf, isDict: false, isEn: false, isCompound: true });
         }
       }
     }
@@ -661,9 +650,7 @@ function extractBridgeTerms(text, dict, freqMap) {
   return out;
 }
 
-function buildSharedBridges(stars, limit = 100, root = undefined) {
-  const dict = loadChineseDict(root);
-  const freqMap = loadCommonWords(root);
+function buildSharedBridges(stars, limit = 100) {
   const termIndex = new Map(); // key -> { display, idxs, isDict, isEn, isCompound }
   let cardCount = 0;
 
@@ -671,7 +658,7 @@ function buildSharedBridges(stars, limit = 100, root = undefined) {
     const s = stars[i];
     if (s.kind !== 'card') continue;
     cardCount++;
-    const terms = extractBridgeTerms(`${s.title || ''} ${s.text || ''}`, dict, freqMap);
+    const terms = extractBridgeTerms(`${s.title || ''} ${s.text || ''}`);
     for (const [key, meta] of terms) {
       if (!termIndex.has(key)) {
         termIndex.set(key, { ...meta, key, idxs: [] });

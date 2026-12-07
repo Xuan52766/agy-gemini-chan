@@ -189,7 +189,6 @@ Distributed under **[LICENSE](./LICENSE)** (Attribution Share-Alike, preserving 
 | Proactive speak-up | Yuuyuko-uu | [`Yuuyuko-uu/dsh-speak-up`](https://github.com/Yuuyuko-uu/dsh-speak-up) | `v0.3.3` · [Yuuyuko-uu 1.2](./licenses/LICENSE-Yuuyuko-uu) |
 | Scoped persona | huaizhuanghub | [`dsh-persona-dafeiyu`](https://www.npmjs.com/package/dsh-persona-dafeiyu) | MIT License |
 | Topic wiki reference | chenkezhen480 | [`chenkezhen480/dsh-world`](https://github.com/chenkezhen480/dsh-world) | MIT License |
-| Segmentation dictionary | fxsjy | [`jieba`](https://github.com/fxsjy/jieba) ([`LICENSE-dict.txt`](data/dict/LICENSE-dict.txt)) | MIT License |
 
 ### Summary of Porting & Modifications (per License Section 5(c))
 

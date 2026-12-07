@@ -40,7 +40,6 @@ export function getDataPaths(root = getProjectRoot()) {
   return {
     root,
     dataDir,
-    dictDir: join(DEFAULT_ROOT, 'data', 'dict'),
     personaDir: join(dataDir, 'persona'),
     memoryDir: join(dataDir, 'fish-memory'),
     moodDir: join(dataDir, 'mood'),
