@@ -81,12 +81,12 @@ node scripts/setup-sidecar.mjs
 **Git を使わない場合**：[Releases](https://github.com/Xuan52766/agy-gemini-chan/releases) から最新のソース `.zip` をダウンロードし、移動しないフォルダへ展開して `node scripts/setup-sidecar.mjs`（Windows は `scripts\setup.cmd` をダブルクリック）を実行してください。
 
 > [!NOTE]
-> `setup-sidecar.mjs` はこのフォルダの絶対パスを `~/.gemini/config/plugins/gemini-cat/` へ登録します。フォルダを移動・リネームした場合は、新しい場所で `node scripts/setup-sidecar.mjs --force` を再実行してください。
+> `setup-sidecar.mjs` はサイドバーと MCP ツールを読み込めるよう、このフォルダの絶対パスを `~/.gemini/config/plugins/gemini-cat/` へ登録します（実行時はプライマリワークスペースを厳格に検証するため、他の開発プロジェクトでは一切動作しません）。フォルダを移動・リネームした場合は、新しい場所で `node scripts/setup-sidecar.mjs --force` を再実行してください。
 
 ### 3. Antigravity で有効化
 
 1. Antigravity 2.0 で本フォルダを **1 番目（プライマリ）のワークスペース** として開きます。
-2. **Customizations → Plugins** で「Gemini-chan 貓窩伴侶」が有効になっていることを確認し、**UI Extensions** からサイドパネルをオンにします（表示されない場合はウィンドウをリロードしてください）。
+2. **Customizations → Plugins** で「Gemini-chan 貓窩伴侶」が有効になっていることを確認し、**UI Extensions** からサイドパネルをオンにします（表示されない場合はウィンドウをリロード、Node.js を新規インストールした直後の場合は Antigravity を**完全に再起動**してください）。
 3. サイドパネルの **人設（ペルソナ）** タブを開き、内蔵の中立テンプレートを選ぶか、独自のペルソナファイルをインポートします。
 
 ### 4. おすすめ設定

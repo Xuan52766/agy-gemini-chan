@@ -4,7 +4,7 @@
  * pointing to this repository's `sidecar/main.mjs` with forward-slash paths.
  */
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,22 +72,35 @@ export function removeLegacyStandaloneSidecar(configDir) {
   return false;
 }
 
+function copyDirRecursive(srcDir, dstDir) {
+  if (!existsSync(srcDir)) return;
+  mkdirSync(dstDir, { recursive: true });
+  for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
+    const srcPath = join(srcDir, entry.name);
+    const dstPath = join(dstDir, entry.name);
+    if (entry.isDirectory()) {
+      copyDirRecursive(srcPath, dstPath);
+    } else if (entry.isFile()) {
+      copyFileSync(srcPath, dstPath);
+    }
+  }
+}
+
 export function syncGlobalPluginBundle(repoRoot = DEFAULT_REPO_ROOT, configDir = '') {
   const pluginSrcDir = resolve(repoRoot, '.agents', 'plugins', 'gemini-cat');
   const targetPluginDir = resolveTargetPluginDir(configDir);
   const rootPosix = toPosixPath(resolve(repoRoot));
 
   mkdirSync(join(targetPluginDir, 'sidecars', PLUGIN_SIDECAR_FOLDER), { recursive: true });
-  mkdirSync(join(targetPluginDir, 'skills', 'cat-nest'), { recursive: true });
-  mkdirSync(join(targetPluginDir, 'skills', 'xingxi'), { recursive: true });
 
-  // Copy manifest, logo, README, and skills
-  for (const rel of ['plugin.json', 'logo.svg', 'README.md', 'skills/cat-nest/SKILL.md', 'skills/xingxi/SKILL.md']) {
+  // Copy manifest, logo, README, and dynamically mirror skills/
+  for (const rel of ['plugin.json', 'logo.svg', 'README.md']) {
     const src = join(pluginSrcDir, rel);
     if (existsSync(src)) {
       copyFileSync(src, join(targetPluginDir, rel));
     }
   }
+  copyDirRecursive(join(pluginSrcDir, 'skills'), join(targetPluginDir, 'skills'));
 
   // Write thin ESM forwarder stubs + relative hooks.json so Antigravity does not mangle quoted Windows paths
   const hookNames = ['session-start.mjs', 'pre-invocation.mjs', 'post-tool-use.mjs', 'stop.mjs'];
@@ -152,11 +165,12 @@ export function setupSidecar({
 
   if (existsSync(targetPath)) {
     let existingRaw = '';
+    let existingArg = '';
     try {
       existingRaw = readFileSync(targetPath, { encoding: 'utf-8' }).replace(/^\uFEFF/, '');
       const parsed = JSON.parse(existingRaw);
-      const currentArg = toPosixPath(parsed?.args?.[0] || '');
-      if (currentArg === nextConfig.args[0] && parsed?.has_web_ui === true) {
+      existingArg = toPosixPath(parsed?.args?.[0] || '');
+      if (existingArg === nextConfig.args[0] && parsed?.has_web_ui === true) {
         if (!dryRun) syncGlobalPluginBundle(repoRoot, configDir);
         return { ok: true, status: 'unchanged', targetPath, config: nextConfig };
       }
@@ -165,12 +179,16 @@ export function setupSidecar({
     }
 
     if (!force) {
+      const diffDetail = existingArg
+        ? `\n  目前已註冊：${existingArg}\n  本次新路徑：${nextConfig.args[0]}`
+        : '';
       return {
         ok: false,
         status: 'exists-conflict',
         targetPath,
+        existingArg,
         config: nextConfig,
-        message: `設定檔已存在且指向不同內容：${targetPath}（為避免覆蓋本機設定，請加上 --force 並會自動備份 .bak）`,
+        message: `設定檔已存在且指向不同內容：${targetPath}${diffDetail}\n（為避免覆蓋本機設定，確認要切換至此路徑請加上 --force，系統會自動備份 .bak）`,
       };
     }
 
@@ -211,6 +229,12 @@ const isDirectRun =
   typeof process.argv[1] === 'string' && resolve(process.argv[1]) === resolve(__filename);
 
 if (isDirectRun) {
+  const nodeMajor = Number.parseInt(String(process.versions?.node || '0').split('.')[0], 10);
+  if (!Number.isFinite(nodeMajor) || nodeMajor < 20) {
+    console.error(`[setup-sidecar] 需要 Node.js >= 20.0.0（目前為 v${process.versions?.node || 'unknown'}），請先升級後再執行。`);
+    process.exit(1);
+  }
+
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help) {
     console.log([
@@ -250,7 +274,7 @@ if (isDirectRun) {
     '',
     '接下來請完成 3 個步驟：',
     '1. 使用 Antigravity 2.0 直接開啟本專案根目錄（勿只開上層父資料夾）。',
-    '2. 在 Antigravity 設定或側邊欄「UI Extensions」開啟「Gemini-chan 貓窩」開關（必要時重載視窗）。',
+    '2. 在 Antigravity 設定或側邊欄「UI Extensions」開啟「Gemini-chan 貓窩」開關（必要時重載視窗；若為剛安裝 Node.js 請完整關閉並重啟 Antigravity）。',
     '3. 打開右側貓窩面板的「人設」分頁，選用內建中性範本或匯入你自己的 .md/.txt 人設。',
   ].join('\n'));
 }

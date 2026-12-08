@@ -80,12 +80,12 @@ node scripts/setup-sidecar.mjs
 **不用 Git**：從 [Releases](https://github.com/Xuan52766/agy-gemini-chan/releases) 下載最新的原始碼 `.zip`，解壓到**之後不會搬動**的位置，在該資料夾執行 `node scripts/setup-sidecar.mjs`。Windows 也可以直接雙擊 `scripts\setup.cmd`。
 
 > [!NOTE]
-> 註冊腳本會把這個資料夾的**絕對路徑**寫進 `~/.gemini/config/plugins/gemini-cat/`，讓 Antigravity 找得到側邊欄與 MCP 工具。之後若搬移或重新命名資料夾，請在新位置執行 `node scripts/setup-sidecar.mjs --force`。
+> 註冊腳本會把這個資料夾的**絕對路徑**寫進 `~/.gemini/config/plugins/gemini-cat/`，讓 Antigravity 找得到側邊欄與 MCP 工具（但核心會嚴格驗證第 1 個工作區，切換到其他開發專案時完全靜默、不會注入任何內容）。之後若搬移或重新命名資料夾，請在新位置執行 `node scripts/setup-sidecar.mjs --force`。
 
 ### 3. 在 Antigravity 啟用
 
 1. 用 Antigravity 2.0 開啟本專案資料夾，並確認它是**第 1 個（主要）工作區**。
-2. 到 **Customizations → Plugins** 確認「Gemini-chan 貓窩伴侶」已啟用，再從 **UI Extensions** 打開「Gemini-chan 貓窩」側邊欄（沒出現時請重新載入視窗）。
+2. 到 **Customizations → Plugins** 確認「Gemini-chan 貓窩伴侶」已啟用，再從 **UI Extensions** 打開「Gemini-chan 貓窩」側邊欄（沒出現時請重新載入視窗；若為剛安裝 Node.js，請**完整關閉並重啟** Antigravity）。
 3. 打開貓窩的「**人設**」分頁，選用內建中性範本，或匯入自己的人設檔案。
 
 看到右側面板出現 Gemini-chan 就代表安裝成功。開一個新對話，試著說：

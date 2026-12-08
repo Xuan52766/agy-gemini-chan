@@ -82,12 +82,12 @@ node scripts/setup-sidecar.mjs
 **Without Git:** Download the latest source archive from [Releases](https://github.com/Xuan52766/agy-gemini-chan/releases), extract it to a permanent folder, and run `node scripts/setup-sidecar.mjs` (or double-click `scripts\setup.cmd` on Windows).
 
 > [!NOTE]
-> `setup-sidecar.mjs` writes the absolute path of this folder into `~/.gemini/config/plugins/gemini-cat/`. If you move or rename the folder later, re-run `node scripts/setup-sidecar.mjs --force` from the new location.
+> `setup-sidecar.mjs` registers the absolute path of this folder in `~/.gemini/config/plugins/gemini-cat/` so Antigravity can load the sidebar and MCP tools (runtime hooks still enforce strict primary-workspace isolation and stay silent in all other projects). If you move or rename the folder later, re-run `node scripts/setup-sidecar.mjs --force` from the new location.
 
 ### 3. Enable in Antigravity
 
 1. Open this folder in Antigravity 2.0 as the **first (primary) workspace**.
-2. In **Customizations → Plugins**, make sure **Gemini-chan 貓窩伴侶** is enabled, then toggle on the **Gemini-chan 貓窩** panel under **UI Extensions** (reload the window if it does not appear immediately).
+2. In **Customizations → Plugins**, make sure **Gemini-chan 貓窩伴侶** is enabled, then toggle on the **Gemini-chan 貓窩** panel under **UI Extensions** (reload the window if it does not appear; if you just installed Node.js, **fully restart** Antigravity).
 3. Open the **Persona (人設)** tab in the side panel to enable the built-in neutral template or import your own persona file.
 
 ### 4. Recommended Settings
