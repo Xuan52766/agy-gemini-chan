@@ -2,6 +2,16 @@
 
 本專案採用語意化版本控制（[Semantic Versioning](https://semver.org/)），版本號同步維護於 [package.json](./package.json) 與 [.agents/plugins/gemini-cat/plugin.json](./.agents/plugins/gemini-cat/plugin.json)。
 
+## [1.7.2] - 2026-12-08
+
+### 改進與修正（Fixed & Improved）
+- **安裝腳本環境檢查與衝突指引（`scripts/setup.cmd`、`scripts/setup-sidecar.mjs`）**：
+  - `setup.cmd` 新增 `where node` 檢查與 `winget` 安裝指引；`setup-sidecar.mjs` 新增 `Node >= 20` 版本檢查，並在安裝完成訊息補充「剛安裝 Node.js 需完整重啟 Antigravity」。
+  - `exists-conflict` 衝突訊息同時印出目前已註冊路徑與本次新路徑，方便確認後加上 `--force`。
+  - `syncGlobalPluginBundle` 改為動態遞迴複製 `.agents/plugins/gemini-cat/skills/`，不再硬編碼 Skill 檔名。
+- **更新器覆蓋清單補齊（`scripts/update.mjs`）**：將 `docs`、`licenses`、`NOTICE`、`README.en.md`、`README.ja.md` 補入 `OVERLAY_ENTRIES`，確保免 Git（ZIP）升級時多語文件與上游授權同步更新。
+- **文件同步（`.agents/plugins/gemini-cat/README.md`、`README*.md`）**：更新外掛內頁說明為最新規格（6 項照護、39 項提示詞、8,000 字記憶卡），並補充全域註冊與嚴格單工作區隔離說明。
+
 ## [1.7.1] - 2026-12-08
 
 ### 改進與修正（Changed & Fixed）
