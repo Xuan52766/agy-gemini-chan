@@ -2,6 +2,16 @@
 
 本專案採用語意化版本控制（[Semantic Versioning](https://semver.org/)），版本號同步維護於 [package.json](./package.json) 與 [.agents/plugins/gemini-cat/plugin.json](./.agents/plugins/gemini-cat/plugin.json)。
 
+## [1.7.1] - 2026-12-08
+
+### 改進與修正（Changed & Fixed）
+- **零依賴多語分詞與記憶召回精準度重構（`core/tokenizer.mjs`、`core/memory.mjs`、`core/xingxi.mjs`）**：
+  - 移除舊版簡體 `jieba` 外部詞典（`data/dict/dict.txt`、`freq.txt`、`LICENSE-dict.txt`，瘦身約 1.12 MB），全面改用 Node.js 內建 `Intl.Segmenter`（支援繁／簡中文、英文與日文）搭配內建多語停用詞表與有界專名黏合，徹底修復繁體中文查無簡體詞典導致的跨詞垃圾切片與「這個／我們」等高頻詞誤判問題。
+  - 收緊長期記憶召回把關：純閒聊問句無實質線索時不再退回虛詞硬湊，過濾泛詞的弱單詞擦邊命中（`weak_single_hit`），並修正 Near-Miss 搶救繞過 `stable_profile` 雙詞門檻的漏洞。
+  - 星汐 3D 星圖共詞橋改為共用新的多語停用詞過濾。
+- **授權檔案結構整理（`LICENSE`、`licenses/LICENSE-Yuuyuko-uu`、`NOTICE`、`README*.md`）**：
+  - 根目錄 `LICENSE` 更新為 `agy-gemini-chan License (Attribution Share-Alike)`（`Copyright (c) 2026 Xuan52766`），同時逐字完整保留原版上游授權於 `licenses/LICENSE-Yuuyuko-uu` 並同步全文件連結。
+
 ## [1.7.0] - 2026-12-07
 
 ### 新增與改進（Added & Changed）
