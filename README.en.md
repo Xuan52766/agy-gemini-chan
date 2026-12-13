@@ -4,7 +4,7 @@
   <p><strong>A local-first AI companion for Antigravity 2.0 — with long-term memory, evolving mood, a 3D star map, and proactive check-ins</strong></p>
 
   <p>
-    <a href="https://github.com/Xuan52766/agy-gemini-chan/releases"><img src="https://img.shields.io/badge/version-v1.7.2-blue" alt="Version v1.7.2" /></a>
+    <a href="https://github.com/Xuan52766/agy-gemini-chan/releases"><img src="https://img.shields.io/badge/version-v1.8.0-blue" alt="Version v1.8.0" /></a>
     <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen" alt="Node >= 20.0.0" />
     <img src="https://img.shields.io/badge/dependencies-0-success" alt="Zero Dependencies" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Attribution--ShareAlike-informational" alt="License Attribution Share-Alike" /></a>
@@ -37,9 +37,15 @@
 `agy-gemini-chan` is a project-scoped **Antigravity 2.0** plugin. Open this folder as your primary workspace and your agent gains a customizable persona, persistent memory, an 8-dimension mood system, and a dedicated **"Gemini-chan Cat Nest"** side panel where you can interact with her, browse her diary, and explore a 3D star map of shared memories.
 
 - **Zero extra API keys & zero npm dependencies**: Runs purely on Node.js `>= 20`, using whatever model you already use inside Antigravity.
-- **Strictly workspace-isolated**: Stays completely silent and injects 0 tokens when you switch to any other coding workspace.
+- **Workspace scope** — Companion context is injected only in the primary project workspace. Scheduled work can continue for registered chats.
 - **Bring your own persona**: Ships with a clean neutral starter template (no hardcoded personal character data) so you can write or import your own `.md` / `.txt` persona.
 - **Language note**: The Sidecar UI labels and default prompt templates are currently in Traditional Chinese (`zh-TW`), while your persona and all 39 injected prompts can be edited into English, Japanese, or any language from the Prompt Studio tab.
+
+## [What’s new in v1.8.0](https://github.com/Xuan52766/agy-gemini-chan/releases/tag/v1.8.0)
+
+- Run `node scripts/context.mjs summary` on an initialized project or restored package to check [startup context](docs/context.md) locally. It prints counts and needs no model. A chat client and model are still required for conversations.
+- [Private archives](docs/archive.md) are opt-in. The [migration ZIP](docs/portable.md) contains **unencrypted** conversations and attachments. Keep it private. Back up `data/archive/` separately from ordinary backups and upgrade snapshots.
+- Xingxi now tracks dispatch and diary writes separately. Check the diary before retrying. Telegram workers coordinate across processes to prevent concurrent delivery of the same job.
 
 ## Features
 
@@ -82,7 +88,7 @@ node scripts/setup-sidecar.mjs
 **Without Git:** Download the latest source archive from [Releases](https://github.com/Xuan52766/agy-gemini-chan/releases), extract it to a permanent folder, and run `node scripts/setup-sidecar.mjs` (or double-click `scripts\setup.cmd` on Windows).
 
 > [!NOTE]
-> `setup-sidecar.mjs` registers the absolute path of this folder in `~/.gemini/config/plugins/gemini-cat/` so Antigravity can load the sidebar and MCP tools (runtime hooks still enforce strict primary-workspace isolation and stay silent in all other projects). If you move or rename the folder later, re-run `node scripts/setup-sidecar.mjs --force` from the new location.
+> `setup-sidecar.mjs` registers the absolute path of this folder in `~/.gemini/config/plugins/gemini-cat/` so Antigravity can load the sidebar and MCP tools. If you move or rename the folder later, re-run `node scripts/setup-sidecar.mjs --force` from the new location.
 
 ### 3. Enable in Antigravity
 
@@ -92,7 +98,7 @@ node scripts/setup-sidecar.mjs
 
 ### 4. Recommended Settings
 
-- **MCP Auto-Allow**: Add `mcp(gemini-cat_companion/*)` to your Antigravity Allow rules so memory, mood, and scheduling tools run silently without approval popups (especially helpful for Telegram).
+- **MCP permissions** — Grant tools only in trusted workspaces. AGY may prompt for approval during scheduled work.
 - **Proactive Speak-Up**: Starts in **Dry Run** mode by default. Configure your preferred hours in the **Speak-Up (搭話)** tab and uncheck Dry Run when ready.
 
 ---
@@ -103,9 +109,9 @@ node scripts/setup-sidecar.mjs
 node scripts/update.mjs
 ```
 
-On Windows, you can also double-click `scripts\update.cmd`. Before applying updates (both Git and ZIP installs), the updater automatically snapshots your `data/` and root `AGENTS.md` to `~/.gemini/config/backups/agy-gemini-chan/` (keeping the latest 5 backups) and runs the full test suite.
+On Windows, you can also double-click `scripts\update.cmd`. Before applying updates (both Git and ZIP installs), the updater automatically snapshots selected folders in `data/` and root `AGENTS.md` to `~/.gemini/config/backups/agy-gemini-chan/` (keeping the latest 5 backups) and runs the full test suite. Fully exit and restart Antigravity after upgrading. Check that old sidecars have stopped before reopening.
 
-To export a portable, secret-redacted ZIP backup of your companion data at any time:
+To create a regular backup with selected secrets redacted, run the following command.
 
 ```bash
 node scripts/backup.mjs
@@ -126,7 +132,7 @@ node scripts/backup.mjs
 <details>
 <summary><strong>Will this affect my other coding projects?</strong></summary>
 
-No. Hooks, MCP tools, and Sidecar dispatches strictly verify that this folder is the **first (primary) workspace**. In any other project — or even when mounted as a secondary reference folder — everything stays silent and injects nothing.
+Other workspaces receive no companion context. The panel hides private views when notified of a workspace change. In AGY, `PreToolUse` denies out-of-scope companion calls and returns `ask` for other MCP calls, respecting saved approvals. This guard does not cover direct MCP clients. Background jobs can still run for registered chats.
 
 </details>
 
@@ -156,6 +162,7 @@ flowchart LR
   subgraph Host["Antigravity 2.0 Lifecycle"]
     SS["SessionStart Hook"] --> PI["PreInvocation Hook"]
     PI -->|"Turn 1 / Delta & Post-Compaction Anchor"| LLM["Agent + 15 MCP Tools"]
+    LLM --> GUARD["PreToolUse / MCP"]
     LLM --> PT["PostToolUse Hook"]
     LLM --> ST["Stop Hook"]
   end
@@ -193,7 +200,7 @@ Distributed under **[LICENSE](./LICENSE)** (Attribution Share-Alike, preserving 
 ### Summary of Porting & Modifications (per License Section 5(c))
 
 1. **Platform Port**: Ported from DSH / Cordis plugin architecture to a native Antigravity 2.0 Plugin (`hooks.json`, Stdio MCP Server, Skills, and `sidecar_sdk` Web UI) with delta injection and post-`CHECKPOINT` persona/mood refresh.
-2. **Strict Single-Workspace Isolation**: Scoped personas to `session > project` only, enforcing primary-workspace and verified-conversation checks across Hooks, MCP, and Sidecar dispatches.
+2. **Workspace checks** — Scope personas to the session or project, check the primary workspace in hooks, and verify conversation targets before dispatch.
 3. **Zero-External-API Mood Evaluation**: Replaced external judge API calls with in-conversation MCP `mood_update` (with first-person `innerThought`) backed by a local `Stop`-hook semantic fallback.
 4. **Topic Wiki & Prompt Studio**: Added `認識/` wikilink pages, `目錄.md`, and centralized customization for all 39 injected prompt templates.
 5. **Companion UI & Operations**: Added the Gemini-chan Cat Nest side panel (6 care actions, custom sprites, bond/warmth), cross-process file locking, Telegram Long Polling bridge, redacted UTF-8 ZIP backup, non-destructive setup, and backup-first updater.

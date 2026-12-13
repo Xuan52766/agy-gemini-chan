@@ -4,7 +4,7 @@
   <p><strong>Antigravity 2.0 ワークスペースに暮らす、記憶・感情・3D星図・自発的な話しかけを備えたローカル AI パートナー</strong></p>
 
   <p>
-    <a href="https://github.com/Xuan52766/agy-gemini-chan/releases"><img src="https://img.shields.io/badge/version-v1.7.2-blue" alt="Version v1.7.2" /></a>
+    <a href="https://github.com/Xuan52766/agy-gemini-chan/releases"><img src="https://img.shields.io/badge/version-v1.8.0-blue" alt="Version v1.8.0" /></a>
     <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen" alt="Node >= 20.0.0" />
     <img src="https://img.shields.io/badge/dependencies-0-success" alt="Zero Dependencies" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Attribution--ShareAlike-informational" alt="License Attribution Share-Alike" /></a>
@@ -37,9 +37,15 @@
 `agy-gemini-chan` は **Antigravity 2.0** 向けのプロジェクト限定プラグインです。このフォルダをメインワークスペースとして開くだけで、エージェントに長期記憶・8次元の感情エンジン・自発的な話しかけ機能が加わり、右側に専用のサイドパネル「Gemini-chan 貓窩（猫ハウス）」が表示されます。
 
 - **追加 API キー不要・依存パッケージ 0 個**：Node.js `>= 20` のみで動作し、Antigravity 内で利用中のモデルをそのまま使います。
-- **ワークスペース完全分離**：他の開発プロジェクトを開いている間は一切動作せず、余分なトークンも消費しません。
+- **適用範囲**：メインワークスペースがこのプロジェクトの場合のみ、会話にペルソナや記憶を追加します。登録済みの会話ではバックグラウンド処理が続く場合があります。
 - **ペルソナ持ち込み設計**：個人設定は一切含まず、中立テンプレートのみ同梱。ご自身の `.md` / `.txt` キャラクター設定を自由にインポートできます。
 - **言語について**：現在のサイドパネル UI 表示および既定プロンプトは繁体字中国語ですが、ペルソナおよび全 39 項目の注入プロンプトはプロンプト工房から日本語・英語など任意の言語へ自由に書き換え可能です。
+
+## [v1.8.0 の主な変更](https://github.com/Xuan52766/agy-gemini-chan/releases/tag/v1.8.0)
+
+- 初期設定済みのプロジェクトや復元したフォルダで `node scripts/context.mjs summary` を実行すると、モデルを呼び出さずに[会話開始時のコンテキスト](docs/context.md)を確認できます。会話には別途モデルとクライアントが必要です。
+- [会話アーカイブ](docs/archive.md)は初期状態で無効です。[移行用 ZIP](docs/portable.md) には会話と添付ファイルが**暗号化されずに**入ります。公開しないでください。通常のバックアップと更新時のスナップショットには `data/archive/` が含まれないので、別途保存してください。
+- 星汐の依頼送信と日記の保存を区別して表示します。再試行前に日記を確認してください。Telegram では複数プロセスによる同時送信を防ぎます。
 
 ## 主な機能
 
@@ -81,7 +87,7 @@ node scripts/setup-sidecar.mjs
 **Git を使わない場合**：[Releases](https://github.com/Xuan52766/agy-gemini-chan/releases) から最新のソース `.zip` をダウンロードし、移動しないフォルダへ展開して `node scripts/setup-sidecar.mjs`（Windows は `scripts\setup.cmd` をダブルクリック）を実行してください。
 
 > [!NOTE]
-> `setup-sidecar.mjs` はサイドバーと MCP ツールを読み込めるよう、このフォルダの絶対パスを `~/.gemini/config/plugins/gemini-cat/` へ登録します（実行時はプライマリワークスペースを厳格に検証するため、他の開発プロジェクトでは一切動作しません）。フォルダを移動・リネームした場合は、新しい場所で `node scripts/setup-sidecar.mjs --force` を再実行してください。
+> `setup-sidecar.mjs` はサイドバーと MCP ツールを読み込めるよう、このフォルダの絶対パスを `~/.gemini/config/plugins/gemini-cat/` へ登録します。フォルダを移動・リネームした場合は、新しい場所で `node scripts/setup-sidecar.mjs --force` を再実行してください。
 
 ### 3. Antigravity で有効化
 
@@ -91,7 +97,7 @@ node scripts/setup-sidecar.mjs
 
 ### 4. おすすめ設定
 
-- **MCP 自動許可**：Antigravity の権限設定で `mcp(gemini-cat_companion/*)` を `Allow` にすると、記憶や感情更新のたびに確認ポップアップが出なくなります（Telegram 連携時は特に推奨）。
+- **MCP の権限**：信頼できるワークスペースで必要なツールだけを許可してください。予約処理でも承認を求められる場合があります。
 - **自発的な話しかけ**：初期状態はドライラン（試運転）です。**搭話** タブで時間帯を調整後、ドライランをオフにすると実際に話しかけてくれます。
 
 ---
@@ -102,7 +108,7 @@ node scripts/setup-sidecar.mjs
 node scripts/update.mjs
 ```
 
-Windows では `scripts\update.cmd` のダブルクリックでも実行可能です。アップデート前に `data/` とルートの `AGENTS.md` を `~/.gemini/config/backups/agy-gemini-chan/` へ自動スナップショット（最新 5 件保持）するため、個人データが上書きされることはありません。
+Windows では `scripts\update.cmd` のダブルクリックでも実行可能です。アップデート前に `data/` 内の主要な個人データとルートの `AGENTS.md` を `~/.gemini/config/backups/agy-gemini-chan/` へ自動スナップショット（最新 5 件保持）するため、個人データが上書きされることはありません。 更新後は Antigravity を完全に終了し、古いサイドカーが停止したことを確認してから再起動してください。
 
 秘匿済み UTF-8 ZIP バックアップを手動作成する場合：
 
@@ -125,7 +131,7 @@ node scripts/backup.mjs
 <details>
 <summary><strong>他の開発プロジェクトに影響しませんか？</strong></summary>
 
-影響しません。Hook・MCP・Sidecar のすべてが「本フォルダが 1 番目のプライマリワークスペースであるか」を厳密に判定しており、他プロジェクトや 2 番目以降の参照フォルダとして開いている間は完全に待機（0 トークン）します。
+他のワークスペースにはペルソナや記憶を注入せず、切り替え通知を受けると個人用パネルを隠します。AGY の `PreToolUse` は対象外の伴侶ツール呼び出しを拒否し、その他の MCP 呼び出しには `ask` を返します。保存済みの許可は引き続き有効です。直接 MCP を起動するクライアントには適用されません。登録済みの会話では予約処理が続く場合があります。
 
 </details>
 
@@ -155,6 +161,7 @@ flowchart LR
   subgraph Host["Antigravity 2.0 Lifecycle"]
     SS["SessionStart Hook"] --> PI["PreInvocation Hook"]
     PI -->|"Turn 1 / 差分＆圧縮後アンカー注入"| LLM["Agent + 15 MCP Tools"]
+    LLM --> GUARD["PreToolUse / MCP"]
     LLM --> PT["PostToolUse Hook"]
     LLM --> ST["Stop Hook"]
   end
@@ -192,7 +199,7 @@ flowchart LR
 ### 移植・改変内容の概要（ライセンス第 5 条 c 項に基づく記載）
 
 1. **プラットフォーム移植**：DSH / Cordis プラグイン構成から Antigravity 2.0 ネイティブプラグイン（`hooks.json`・Stdio MCP サーバー・Skills・`sidecar_sdk` Web UI）へ再構成し、差分注入と `CHECKPOINT` 圧縮後の自動再注入を実装。
-2. **単一ワークスペース隔離**：ペルソナ適用範囲を「セッション ＞ プロジェクト」に限定し、Hook・MCP・Sidecar 送信口すべてでプライマリワークスペースと登録済み会話を検証。
+2. **ワークスペースの確認**：ペルソナの適用範囲をセッションまたはプロジェクトに限定し、Hook でメインワークスペースを、送信時には対象の会話を確認します。
 3. **外部 API 不要の感情判定**：現行会話内からの MCP `mood_update`（一人称 `innerThought` 対応）＋ `Stop` Hook のローカル意味解析フォールバックへ刷新。
 4. **トピック Wiki とプロンプト工房**：`認識/` トピックページ・`目錄.md` および全 39 項目の中央プロンプト編集機能を追加。
 5. **UI・運用機能の拡張**：チビ立ち絵付きサイドパネル（6 種お世話・立ち絵カスタム・絆／暖度）、プロセス間ファイルロック、Telegram Long Polling 連携、秘匿 UTF-8 ZIP バックアップ、非破壊インストーラーおよび自動バックアップ付きアップデータを実装。

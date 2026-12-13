@@ -4,7 +4,7 @@
   <p><strong>住在 Antigravity 2.0 工作區裡、會記得你、有心情、會主動找你聊天的 AI 伴侶</strong></p>
 
   <p>
-    <a href="https://github.com/Xuan52766/agy-gemini-chan/releases"><img src="https://img.shields.io/badge/version-v1.7.2-blue" alt="Version v1.7.2" /></a>
+    <a href="https://github.com/Xuan52766/agy-gemini-chan/releases"><img src="https://img.shields.io/badge/version-v1.8.0-blue" alt="Version v1.8.0" /></a>
     <img src="https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen" alt="Node >= 20.0.0" />
     <img src="https://img.shields.io/badge/dependencies-0-success" alt="Zero Dependencies" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Attribution--ShareAlike-informational" alt="License Attribution Share-Alike" /></a>
@@ -37,7 +37,15 @@
 `agy-gemini-chan` 是一個 Antigravity 2.0 外掛。把這個資料夾當成工作區開啟後，Agent 會變成一位有人設、有長期記憶、有心情起伏的伴侶，右側還會多一個「Gemini-chan 貓窩」面板，可以看她現在的心情、摸摸她、翻你們的記憶星圖。
 
 - **不需要額外的 API Key**，也不用 `npm install`，只要 Node.js。
-- **只在這個專案裡生效**：切到你其他的開發專案時完全不出聲，也不會多花 Token。
+- **工作區範圍**：只有主要工作區符合時才注入伴侶內容。已登記對話的背景工作可繼續執行。
+
+## [v1.8.0 更新重點](https://github.com/Xuan52766/agy-gemini-chan/releases/tag/v1.8.0)
+
+- **想換電腦或離開 AGY**？可選用私人對話典藏、離線搬家包與上下文組裝工具。離線檢查不需要呼叫模型，開始聊天仍需接入模型。
+- **拾星中斷時**，先看星汐面板的寫入狀態。派發成功後會等待寫入確認，完整模式還要等記憶卡與認識頁整理結束再換窗。
+- **重啟後收到多份 Telegram 推送**？新版會協調多個側欄的收發工作。首次升級時請先確認舊版側欄已停止。
+
+[完整更新紀錄](CHANGELOG.md) · [升級步驟](#升級)
 
 ## 功能一覽
 
@@ -88,7 +96,7 @@ node scripts/setup-sidecar.mjs
 **不用 Git**：從 [Releases](https://github.com/Xuan52766/agy-gemini-chan/releases) 下載最新的原始碼 `.zip`，解壓到**之後不會搬動**的位置，在該資料夾執行 `node scripts/setup-sidecar.mjs`。Windows 也可以直接雙擊 `scripts\setup.cmd`。
 
 > [!NOTE]
-> 註冊腳本會把這個資料夾的**絕對路徑**寫進 `~/.gemini/config/plugins/gemini-cat/`，讓 Antigravity 找得到側邊欄與 MCP 工具（但核心會嚴格驗證第 1 個工作區，切換到其他開發專案時完全靜默、不會注入任何內容）。之後若搬移或重新命名資料夾，請在新位置執行 `node scripts/setup-sidecar.mjs --force`。
+> 註冊腳本會把這個資料夾的**絕對路徑**寫進 `~/.gemini/config/plugins/gemini-cat/`，讓 Antigravity 找得到側邊欄與 MCP 工具。之後若搬移或重新命名資料夾，請在新位置執行 `node scripts/setup-sidecar.mjs --force`。
 
 ### 3. 在 Antigravity 啟用
 
@@ -115,15 +123,15 @@ node scripts/setup-sidecar.mjs
 node scripts/update.mjs
 ```
 
-Windows 也可以雙擊 `scripts\update.cmd`。升級前會自動備份 `data/` 與根目錄 `AGENTS.md`，**不會覆蓋你的記憶、日記與人設**。升級後請在 **UI Extensions** 把「Gemini-chan 貓窩」關掉再打開，讓新版側邊欄生效。
+Windows 也可以雙擊 `scripts\update.cmd`。更新器會備份主要個人資料和根目錄 `AGENTS.md`。**請另外備份 `data/archive/`**。更新後請完整退出並重開 Antigravity，讓側欄、Hooks 和 MCP 載入相同版本。
 
 <details>
 <summary>升級機制與進階參數</summary>
 
 | 階段 | 機制 | 涵蓋範圍 |
 | :--- | :--- | :--- |
-| **升級前備份** | 建立完整快照（排除 `.lock` / `.tmp-*`），最多保留 5 份 | `~/.gemini/config/backups/agy-gemini-chan/upgrade-<timestamp>/` |
-| **安全更新** | Git 版執行 `git pull --ff-only`；ZIP 版下載最新 Release，只覆蓋程式與詞表 | 保留 `data/` 底下所有個人資料與 `/AGENTS.md` |
+| **升級前備份** | 備份主要個人資料（排除 `data/archive/`、 `.lock` / `.tmp-*`），最多保留 5 份 | `~/.gemini/config/backups/agy-gemini-chan/upgrade-<timestamp>/` |
+| **安全更新** | Git 版執行 `git pull --ff-only`；ZIP 版下載最新 Release，依更新清單覆蓋程式、文件和資源 | 保留 `data/` 底下所有個人資料與 `/AGENTS.md` |
 | **自動對齊與驗證** | 重新註冊外掛路徑並執行測試套件 | `~/.gemini/config/plugins/gemini-cat/`、`tests/*.test.mjs` |
 
 | 參數 | 作用 |
@@ -199,6 +207,7 @@ flowchart LR
   subgraph Host["Antigravity 2.0 Lifecycle"]
     SS["SessionStart Hook"] --> PI["PreInvocation Hook"]
     PI -->|"Turn 1 / 狀態變動差量注入"| LLM["Agent + 15 MCP Tools"]
+    LLM --> GUARD["PreToolUse / MCP"]
     LLM --> PT["PostToolUse Hook"]
     LLM --> ST["Stop Hook"]
   end
@@ -270,7 +279,7 @@ agy-gemini-chan/
 ├── .agents/plugins/gemini-cat/   # Plugin 清單、Hooks、MCP、Skills 與 Sidecar 設定
 ├── assets/geminichan/            # Q 版立繪
 ├── core/                         # 領域模組（記憶、心情、星汐、提示詞、搭話、人設、貓窩、Telegram）
-├── hooks/                        # SessionStart / PreInvocation / PostToolUse / Stop
+├── hooks/                        # SessionStart / PreInvocation / PreToolUse / PostToolUse / Stop
 ├── mcp/                          # Stdio JSON-RPC 2.0 MCP Server
 ├── scripts/                      # setup-sidecar.mjs / update.mjs / backup.mjs 與 Windows .cmd
 ├── sidecar/                      # Node HTTP Server 與貓窩前端
