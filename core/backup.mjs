@@ -202,6 +202,7 @@ export function collectBackupEntries(root = getProjectRoot(), { redactSecrets = 
     }
     for (const ent of items) {
       if (ent.isDirectory()) {
+        if (relBase === 'data' && ent.name.toLowerCase() === 'archive') continue;
         if (SKIP_DIR_NAMES.has(ent.name)) continue;
         walk(join(absDir, ent.name), `${relBase}/${ent.name}`);
       } else if (ent.isFile()) {
@@ -285,6 +286,7 @@ export function buildBackupManifest({ stats, zipName, now = Date.now(), redactSe
     '',
     '## 安全與排除說明',
     redactLine,
+    '- 私人對話典藏 `data/archive/` 不包含在此 ZIP，請另行離線保存。',
     '- **已自動排除**：`*.bak-*` 舊快照、`data/xingxi/_備份/`、`data/dict/`（Git 已追蹤詞庫）、`*.log`、`*.lock`、`*.tmp-*`、`data/youtube-duty/.venv/`（Python 虛擬環境）。',
     '',
     '## 還原方式',

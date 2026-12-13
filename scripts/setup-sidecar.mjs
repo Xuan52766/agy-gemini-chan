@@ -103,7 +103,7 @@ export function syncGlobalPluginBundle(repoRoot = DEFAULT_REPO_ROOT, configDir =
   copyDirRecursive(join(pluginSrcDir, 'skills'), join(targetPluginDir, 'skills'));
 
   // Write thin ESM forwarder stubs + relative hooks.json so Antigravity does not mangle quoted Windows paths
-  const hookNames = ['session-start.mjs', 'pre-invocation.mjs', 'post-tool-use.mjs', 'stop.mjs'];
+  const hookNames = ['session-start.mjs', 'pre-invocation.mjs', 'pre-tool-use.mjs', 'post-tool-use.mjs', 'stop.mjs'];
   const hooksDir = join(targetPluginDir, 'hooks');
   mkdirSync(hooksDir, { recursive: true });
   for (const name of hookNames) {
@@ -121,6 +121,10 @@ export function syncGlobalPluginBundle(repoRoot = DEFAULT_REPO_ROOT, configDir =
     'gemini-cat': {
       SessionStart: [{ type: 'command', command: 'node hooks/session-start.mjs', timeout: 10 }],
       PreInvocation: [{ type: 'command', command: 'node hooks/pre-invocation.mjs', timeout: 10 }],
+      PreToolUse: [{
+        matcher: 'call_mcp_tool',
+        hooks: [{ type: 'command', command: 'node hooks/pre-tool-use.mjs', timeout: 5 }],
+      }],
       PostToolUse: [{
         matcher: '*',
         hooks: [{ type: 'command', command: 'node hooks/post-tool-use.mjs', timeout: 5 }],

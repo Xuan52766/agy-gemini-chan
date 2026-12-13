@@ -101,7 +101,10 @@ const MIME = {
 
 function parseWorkspaceUrisParam(raw) {
   if (typeof raw === 'string') {
-    try { return JSON.parse(raw); } catch { return [raw]; }
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [parsed];
+    } catch { return [raw]; }
   }
   return Array.isArray(raw) ? raw : [];
 }
@@ -150,10 +153,25 @@ function computeDataVersionToken(root, convId, inProject) {
  * `sendMessageFn(conversationId, text)` may be injected by SidecarApp or mocked in tests.
  */
 export function registerSidecarRoutes(
-  router,
+  app,
   ResponseClass,
   { root = getProjectRoot(), sendMessageFn = null, freshBrowseFetchFn = fetch } = {},
 ) {
+  // 已知外部工作區直接待機，不能靠先前驗證過的對話 ID 取回資料。
+  const router = {
+    page: app.page.bind(app),
+    api(path, handler, method) {
+      app.api(path, (data = {}) => {
+        const uris = parseWorkspaceUrisParam(data.workspaceUris);
+        if (uris.length && !isProjectWorkspaceActive(uris, '', root)) {
+          if (path === '/api/version') return { ok: true, inProject: false, version: 'standby' };
+          if (path === '/api/state' || path === '/api/context') return { ok: true, inProject: false };
+          return { ok: false, inProject: false, dispatched: false, error: '外部工作區待機' };
+        }
+        return handler(data);
+      }, method);
+    },
+  };
   const serveStatic = (filePath, contentType) => () => {
     if (!existsSync(filePath)) {
       return new ResponseClass('Not found', { status: 404, contentType: 'text/plain; charset=utf-8' });
@@ -238,6 +256,7 @@ export function registerSidecarRoutes(
         root,
       );
     }
+    if (!inProject) return { ok: true, inProject: false };
     return { ok: true, inProject, snapshot: getFullStateSnapshot({ root, sessionId: convId }) };
   }, 'POST');
 
@@ -487,6 +506,7 @@ export function registerSidecarRoutes(
       targetConvId,
       sender,
       force: data.force !== false,
+      retryAt: data.retryAt,
     });
     return { ...res, snapshot: getFullStateSnapshot({ root, sessionId }) };
   }, 'POST');

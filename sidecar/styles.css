@@ -1805,6 +1805,11 @@ button:disabled {
   cursor: progress;
 }
 
+#app.is-standby > :is(#nest-stage, .tab-bar, .panels-wrap),
+#app.is-standby ~ #toast {
+  display: none;
+}
+
 #app.is-standby #nest-stage .care-btn,
 #app.is-standby .panels-wrap :is(input, select, textarea, button):disabled {
   opacity: 0.55;

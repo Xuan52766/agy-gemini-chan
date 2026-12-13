@@ -272,12 +272,12 @@ function rolloverDailyLimits(limits, now = Date.now()) {
   return clean;
 }
 
-export function loadNestState(root, now = Date.now()) {
+export function loadNestState(root, now = Date.now(), { persist = true } = {}) {
   const p = nestStatePath(root);
   const raw = readJsonSafe(p, null);
   if (!raw || typeof raw !== 'object') {
     const init = emptyNestState(now);
-    writeJsonAtomic(p, init);
+    if (persist) writeJsonAtomic(p, init);
     return init;
   }
   const base = emptyNestState(now);
@@ -320,7 +320,7 @@ export function loadNestState(root, now = Date.now()) {
     dirty = true;
   }
 
-  if (dirty) writeJsonAtomic(p, state);
+  if (dirty && persist) writeJsonAtomic(p, state);
   return state;
 }
 
@@ -710,8 +710,8 @@ export function setNestActivity({ phase = 'idle', label = '', toolName = '' } = 
  * Peeks or drains pending Cat Nest UI interactions to inject into the next chat turn.
  * Silent on ordinary turns when no care actions are pending and the cat is awake.
  */
-export function consumePendingNestContext(root, { consume = true, now = Date.now() } = {}) {
-  const state = loadNestState(root, now);
+export function consumePendingNestContext(root, { consume = true, now = Date.now(), persist = true } = {}) {
+  const state = loadNestState(root, now, { persist });
   const bondLevel = Math.floor((state.bond || 0) / 50) + 1;
   const { todayCareCount } = computeTodayCareStats(state);
   const header = `【Gemini-chan 貓窩狀態】羈絆 Lv.${bondLevel}（${state.bond}）｜今日陪伴 ${todayCareCount} 次${state.sleeping ? '｜狀態：在軟墊熟睡打盹中（側邊欄顯示睡姿立繪）' : ''}`;
@@ -756,6 +756,7 @@ export function consumePendingNestContext(root, { consume = true, now = Date.now
   return {
     text: hasExtra ? lines.join('\n') : '',
     statusSummary: header,
+    bond: state.bond,
     pendingCount: events.length,
     sleeping: Boolean(state.sleeping),
     bondLevel,

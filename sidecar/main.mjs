@@ -7,9 +7,12 @@
  *   `gemini_cat` conversations)
  */
 
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { archiveEnabled } from '../core/archive.mjs';
 import { classifyInputSource, getFullStateSnapshot } from '../core/bridge.mjs';
 import { maybeRefreshFreshFeed } from '../core/fresh-browse.mjs';
 import { loadMoodState } from '../core/mood.mjs';
@@ -33,8 +36,9 @@ import {
   pollTelegramOnce,
   touchTelegramSidecarAlive,
 } from '../core/telegram.mjs';
-import { appendLogLine, getDataPaths, getProjectRoot } from '../core/storage.mjs';
+import { appendLogLine, getDataPaths, getProjectRoot, readTextSafe, writeTextAtomic } from '../core/storage.mjs';
 import { ensureXingxiArchive, executeXingxiPickup } from '../core/xingxi.mjs';
+import { observeAgyExit } from './lifecycle.mjs';
 import { registerSidecarRoutes } from './routes.mjs';
 
 async function loadSidecarSdk() {
@@ -73,10 +77,26 @@ async function start() {
   };
 
   registerSidecarRoutes(app, Response, { root: ROOT, sendMessageFn: sendToConversation });
+  await app.run();
+
+  // Windows 可能在 AGY 退出後留下側欄。只有最後成功啟動的側欄負責背景工作。
+  // 不強制關閉其他視窗的 UI，避免觸發 AGY 自動重啟。
+  const ownerPath = join(getDataPaths(ROOT).runtimeDir, 'sidecar-owner');
+  const owner = randomUUID();
+  writeTextAtomic(ownerPath, owner, { allowDirectWrite: false });
+  let stopping = false;
+  const isOwner = () => !stopping && readTextSafe(ownerPath, '') === owner;
+  observeAgyExit(() => {
+    stopping = true;
+    appendLogLine(LOG_PATH, 'AGY host exited; stopping sidecar after pending requests');
+    // 不強制中斷送到一半的請求，等工作程序釋放收發鎖後自然退出。
+    app.close().catch(() => appendLogLine(LOG_PATH, 'Sidecar close failed'));
+  }, { unavailable: () => appendLogLine(LOG_PATH, 'Host PID unavailable; using sidecar ownership only') });
 
   // Background Speak-Up + Mood passive decay scheduler (runs safely every 60s)
   const tickTimer = setInterval(async () => {
     try {
+      if (!isOwner()) return;
       // Passive mood decay refresh (locked read-decay-write inside loadMoodState)
       const nowMs = Date.now();
       loadMoodState({ root: ROOT, now: nowMs, persist: true });
@@ -133,7 +153,7 @@ async function start() {
       }
 
       // Check Speak-Up (AI-scheduled plans & jittered routines checked every 60s; dice fallback obeys intervalMinutes)
-      if (!spCfg.enabled || !targetEntry || xingxiRes?.action === 'dispatched') return;
+      if (!isOwner() || !spCfg.enabled || !targetEntry || xingxiRes?.action === 'dispatched') return;
 
       const tgState = loadTelegramState(ROOT);
       const effectiveLastSpeechAt = Math.max(
@@ -157,6 +177,7 @@ async function start() {
   let lastHeartbeatAt = 0;
   const outboxTimer = setInterval(async () => {
     try {
+      if (!isOwner()) return;
       const nowMs = Date.now();
       if (nowMs - lastHeartbeatAt >= 10_000) {
         touchTelegramSidecarAlive(ROOT, nowMs);
@@ -222,8 +243,12 @@ async function start() {
   (async function runTelegramPollLoop() {
     touchTelegramSidecarAlive(ROOT);
     let backoffMs = 2000;
-    while (true) {
+    while (!stopping) {
       try {
+        if (!isOwner()) {
+          await sleepMs(3000);
+          continue;
+        }
         const tgCfg = loadTelegramConfig(ROOT);
         if (!tgCfg.enabled || !tgCfg.botToken || !tgCfg.receiveEnabled) {
           backoffMs = 2000;
@@ -233,8 +258,11 @@ async function start() {
         const pollRes = await pollTelegramOnce(ROOT, {
           timeoutSec: 20,
           dispatchToConversation: dispatchTelegramTurn,
+          isOwner,
         });
-        if (pollRes?.ok) {
+        if (pollRes?.busy) {
+          await sleepMs(1000);
+        } else if (pollRes?.ok) {
           backoffMs = 2000;
           await sleepMs(300);
         } else {
@@ -249,7 +277,19 @@ async function start() {
     }
   })();
 
-  app.run();
+  // 在獨立行程讀取歷史附件，避免阻塞面板和 Telegram 輪詢。
+  let archiving = false;
+  const refreshArchive = () => {
+    if (!isOwner() || archiving || !archiveEnabled(ROOT)) return;
+    archiving = true;
+    execFile(process.execPath, [join(ROOT, 'scripts', 'archive.mjs'), 'sync'],
+      { windowsHide: true, timeout: 300000 }, (err) => {
+        archiving = false;
+        if (err) appendLogLine(LOG_PATH, err.code === 2 ? 'Archive: incomplete sources' : 'Archive: sync failed');
+      });
+  };
+  refreshArchive();
+  setInterval(refreshArchive, 86400000).unref();
   appendLogLine(LOG_PATH, 'Gemini-chan Cat Nest Sidecar started');
 }
 

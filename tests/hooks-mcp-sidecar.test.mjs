@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 
 import { createBackupArchive } from '../core/backup.mjs';
@@ -774,6 +775,16 @@ test('Sidecar router serves clean UI, enforces cooldown/project boundaries, and 
       workspaceUris: JSON.stringify(['file:///C:/workspaces/other_project']),
     });
     assert.equal(stateOut.inProject, false);
+    assert.deepEqual(stateOut, { ok: true, inProject: false });
+    const foreign = ['file:///C:/workspaces/other_project', REPO_ROOT];
+    const outside = { conversationId: 'cat-conv-verified', workspaceUris: foreign };
+    assert.deepEqual(await apis.get('/api/context').get('POST')(outside), { ok: true, inProject: false });
+    assert.deepEqual(await apis.get('/api/state').get('GET')(outside), { ok: true, inProject: false });
+    assert.deepEqual(await apis.get('/api/version').get('GET')(outside),
+      { ok: true, inProject: false, version: 'standby' });
+    const outsideEdit = await apis.get('/api/memory/remember').get('POST')({ ...outside, text: '禁止跨區寫入' });
+    assert.equal(outsideEdit.ok, false);
+    assert.equal(outsideEdit.snapshot, undefined);
 
     // Refuses direct chat dispatch to unverified / out-of-project conversation without consuming cooldown
     const blockedSend = await apis.get('/api/nest/action').get('POST')({
@@ -784,6 +795,7 @@ test('Sidecar router serves clean UI, enforces cooldown/project boundaries, and 
       workspaceUris: ['file:///C:/workspaces/other_project'],
     });
     assert.equal(blockedSend.dispatched, false);
+    assert.equal(blockedSend.snapshot, undefined);
     assert.equal(dispatched.length, 0);
 
     // Inside gemini_cat: sends directly with [CAT_NEST_EVENT] marker
@@ -1199,6 +1211,34 @@ test('setup-sidecar script writes portable forward-slash config safely without c
     const globalHooks = JSON.parse(globalHooksRaw)['gemini-cat'];
     assert.equal(globalHooks.SessionStart[0].command, 'node hooks/session-start.mjs');
     assert.equal(globalHooks.PreInvocation[0].command, 'node hooks/pre-invocation.mjs');
+    const guard = globalHooks.PreToolUse[0];
+    assert.equal(guard.matcher, 'call_mcp_tool');
+    assert.equal(guard.hooks[0].command, 'node hooks/pre-tool-use.mjs');
+    const other = REPO_ROOT + '_other';
+    const gate = (workspacePaths, server = 'gemini-cat_companion', tool = 'remember', cwd = '') => {
+      const toolCall = { name: 'call_mcp_tool', args: { ServerName: server, ToolName: tool, Arguments: {} } };
+      const run = spawnSync(process.execPath, ['hooks/pre-tool-use.mjs'], {
+        cwd: created.pluginDir, encoding: 'utf8', input: JSON.stringify({ workspacePaths, cwd, toolCall }),
+        env: { ...process.env, GEMINI_CAT_ROOT: REPO_ROOT, GEMINI_CAT_DATA_DIR: join(cfgDir, 'guard-data') },
+      });
+      assert.equal(run.status, 0, run.stderr);
+      return JSON.parse(run.stdout);
+    };
+    assert.equal(gate([other]).decision, 'deny');
+    assert.equal(gate([other, REPO_ROOT], undefined, 'telegram_send', REPO_ROOT).decision, 'deny');
+    assert.equal(gate([]).decision, 'deny');
+    // PreToolUse 必須明確回覆 decision。空物件在 AGY Desktop 會變成無理由拒絕。
+    for (const tool of ['remember', 'xingxi_diary', 'speak_up_plan', 'telegram_send']) {
+      assert.equal(gate([REPO_ROOT, other], undefined, tool).decision, 'ask');
+      const denied = gate([other, REPO_ROOT], undefined, tool, REPO_ROOT);
+      assert.equal(denied.decision, 'deny');
+      assert.ok(denied.reason);
+    }
+    assert.equal(gate([], undefined, 'xingxi_diary', REPO_ROOT).decision, 'ask');
+    assert.equal(gate([other], 'other_companion').decision, 'ask');
+    assert.equal(gate([REPO_ROOT], 'chrome-devtools-mcp', 'new_page').decision, 'ask');
+    assert.equal(gate([other], 'chrome-devtools-mcp', 'new_page').decision, 'ask');
+    assert.equal(existsSync(join(cfgDir, 'guard-data')), false);
     assert.equal(globalHooks.PostToolUse[0].hooks[0].command, 'node hooks/post-tool-use.mjs');
     assert.equal(globalHooks.Stop[0].command, 'node hooks/stop.mjs');
     const stubRun = spawnSync(process.execPath, ['hooks/pre-invocation.mjs'], {
@@ -1667,7 +1707,7 @@ test('Sidecar fresh-browse routes, HTML/JS UI controls, and XSS/URL safety work 
     );
     const bootRes = await bootRoutes['POST /api/xingxi/wiki/bootstrap']({
       conversationId: 'conv-boot-1',
-      workspaceUris: [`file:///${root.replace(/\\/g, '/')}`],
+      workspaceUris: [pathToFileURL(root).href],
     });
     assert.equal(bootRes.ok, true);
     assert.equal(bootRes.sent, true);

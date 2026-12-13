@@ -11,6 +11,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { archiveEnabled, syncArchive } from '../core/archive.mjs';
 import { classifyInputSource, loadRegisteredSessions, registerProjectConversation } from '../core/bridge.mjs';
 import {
   applyMoodDelta,
@@ -65,6 +66,16 @@ async function main() {
     },
     ROOT,
   );
+
+  // 僅更新已啟用典藏的本輪對話，失敗時保留上次快照，交由 Sidecar 補存。
+  if (sid && payload.transcriptPath && archiveEnabled(ROOT)) {
+    try {
+      const result = syncArchive({ root: ROOT, only: sid });
+      if (result?.currentIssue) appendLogLine(LOG, 'Archive pending: ' + result.currentIssue);
+    } catch {
+      appendLogLine(LOG, 'Archive pending: retry on next sync');
+    }
+  }
 
   const sessions = loadRegisteredSessions(ROOT);
   const sess = sessions.sessions.find((s) => canonicalSessionKey(s.conversationId) === canonicalSessionKey(sid));

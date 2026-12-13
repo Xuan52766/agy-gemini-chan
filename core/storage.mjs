@@ -178,8 +178,9 @@ export function withFileLockSync(targetPath, fn, { timeoutMs = 4000, staleMs = 1
   let acquired = false;
 
   while (!acquired) {
+    let fd;
     try {
-      const fd = openSync(lockPath, 'wx');
+      fd = openSync(lockPath, 'wx');
       try {
         writeSync(fd, payload, null, 'utf-8');
       } finally {
@@ -188,7 +189,14 @@ export function withFileLockSync(targetPath, fn, { timeoutMs = 4000, staleMs = 1
       acquired = true;
       break;
     } catch (err) {
+      // Windows 上前一個行程剛刪除鎖檔時，獨佔建立可能短暫收到 EPERM。
+      // 僅重試開檔，仍需取得獨佔鎖。持續拒絕時保留原始錯誤。
+      if (process.platform === 'win32' && fd === undefined && err?.code === 'EPERM' && Date.now() < deadline) {
+        sleepSyncMs(15);
+        continue;
+      }
       if (err?.code !== 'EEXIST') throw err;
+      if (Date.now() >= deadline) throw new Error(`Timed out waiting for file lock: ${lockPath}`);
       try {
         const st = statSync(lockPath);
         const age = Date.now() - st.mtimeMs;
@@ -208,9 +216,6 @@ export function withFileLockSync(targetPath, fn, { timeoutMs = 4000, staleMs = 1
       } catch {
         // Lock disappeared between openSync and statSync; retry immediately
         continue;
-      }
-      if (Date.now() >= deadline) {
-        throw new Error(`Timed out waiting for file lock: ${lockPath}`);
       }
       sleepSyncMs(12 + Math.floor(Math.random() * 14));
     }
@@ -233,7 +238,7 @@ export function withFileLockSync(targetPath, fn, { timeoutMs = 4000, staleMs = 1
 /**
  * Writes UTF-8 text atomically using a unique temporary file + rename (3x retry).
  */
-export function writeTextAtomic(filePath, content) {
+export function writeTextAtomic(filePath, content, { allowDirectWrite = true } = {}) {
   const dir = dirname(filePath);
   mkdirSync(dir, { recursive: true });
   const str = String(content ?? '');
@@ -252,8 +257,9 @@ export function writeTextAtomic(filePath, content) {
       }
     }
     if (lastErr) throw lastErr;
-  } catch {
+  } catch (err) {
     try { if (existsSync(tmp)) unlinkSync(tmp); } catch { /* ignore */ }
+    if (!allowDirectWrite) throw err;
     // Windows fallback if file lock briefly prevented rename across retries
     writeFileSync(filePath, str, { encoding: 'utf-8' });
   }

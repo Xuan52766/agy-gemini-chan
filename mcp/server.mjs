@@ -21,7 +21,7 @@ import {
   telegramSendText,
 } from '../core/telegram.mjs';
 import {
-  advanceXingxiWatermark,
+  writePickupCard,
   appendDiary,
   appendToChapter,
   prepareXingxiPickupMaterial,
@@ -138,6 +138,7 @@ const TOOLS = [
       additionalProperties: false,
       required: ['title'],
       properties: {
+        pickupId: { type: 'string', description: '限拾星提示指定的寫入使用，原樣帶回該批編號' },
         title: { type: 'string', description: '主題頁標題（或「目錄」，不可含路徑斜線或特殊符號）' },
         content: { type: 'string', description: 'Markdown 內容，可用 [[其他主題]] 建立雙向連結（mode="delete" 時可省略）' },
         mode: {
@@ -156,6 +157,7 @@ const TOOLS = [
       additionalProperties: false,
       required: ['chapter', 'content'],
       properties: {
+        pickupId: { type: 'string', description: '限拾星提示指定的寫入使用，原樣帶回該批編號' },
         chapter: { type: 'string', description: '章節編號 1~8 或 中文 一~八' },
         content: { type: 'string', description: '要追加的條目內容（Markdown 列表行，或 wholeChapter=true 時的新第二章正文）' },
         wholeChapter: {
@@ -173,6 +175,7 @@ const TOOLS = [
       additionalProperties: false,
       required: ['entry'],
       properties: {
+        pickupId: { type: 'string', description: '限拾星提示指定的寫入使用，原樣帶回該批編號' },
         date: { type: 'string', description: 'YYYY-MM-DD（預設今天）' },
         entry: { type: 'string', description: '日記正文內容' },
       },
@@ -372,11 +375,11 @@ async function callTool(name, args = {}) {
       };
     }
     case 'xingxi_wiki_write': {
-      const res = writeWikiPage(ROOT, {
+      const res = writePickupCard(ROOT, args.pickupId, () => writeWikiPage(ROOT, {
         title: args.title,
         content: args.content,
         mode: args.mode,
-      });
+      }));
       if (!res.ok) {
         return { content: [{ type: 'text', text: `✗ ${res.error}` }] };
       }
@@ -408,10 +411,10 @@ async function callTool(name, args = {}) {
       const chSpec = String(args.chapter || '').trim();
       const isCh2 = chSpec === '2' || chSpec === '二';
       if (args.wholeChapter === true && isCh2) {
-        const res = replaceChapterTwo(args.content, ROOT);
+        const res = writePickupCard(ROOT, args.pickupId, () => replaceChapterTwo(args.content, ROOT));
         if (!res.ok) {
           // dsh-xingxi v0.3.0: if whole-chapter replacement was rejected (e.g. <70% items), fall back to safe append
-          const fb = appendToChapter(2, args.content, ROOT);
+          const fb = writePickupCard(ROOT, args.pickupId, () => appendToChapter(2, args.content, ROOT));
           if (fb.ok) {
             return {
               content: [{
@@ -430,7 +433,7 @@ async function callTool(name, args = {}) {
           }],
         };
       }
-      const res = appendToChapter(args.chapter, args.content, ROOT);
+      const res = writePickupCard(ROOT, args.pickupId, () => appendToChapter(args.chapter, args.content, ROOT));
       return {
         content: [{
           type: 'text',
@@ -441,7 +444,7 @@ async function callTool(name, args = {}) {
       };
     }
     case 'xingxi_diary': {
-      const res = appendDiary(args, ROOT);
+      const res = appendDiary({ entry: args.entry, date: args.date, pickupId: args.pickupId }, ROOT);
       return {
         content: [{
           type: 'text',
@@ -455,7 +458,7 @@ async function callTool(name, args = {}) {
     }
     case 'xingxi_pickup': {
       const mat = prepareXingxiPickupMaterial(ROOT, { date: args.date });
-      if (mat.maxSeenTs > 0) advanceXingxiWatermark(ROOT, mat.maxSeenTs);
+
       const existingDiary = readExistingDiarySnippet(ROOT, mat.date, 1200);
       const header = `【拾星原料切片完成】日期：${mat.date}｜新切片段落：${mat.turnCount}｜檔案：${mat.filePath}`;
       const existingSection = existingDiary

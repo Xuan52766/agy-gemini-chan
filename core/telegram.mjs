@@ -40,6 +40,7 @@ import {
   updateJsonLocked,
   withFileLockSync,
   writeJsonAtomic,
+  writeTextAtomic,
 } from './storage.mjs';
 
 export { TELEGRAM_INCOMING_MARKER };
@@ -547,6 +548,7 @@ export function isAllowedTelegramSendPath(filePath, root = getProjectRoot(), cfg
   }
 
   const blockedDirs = [
+    ...dataDirs.map((dir) => join(dir, 'archive')),
     normalizePathOrUri(tg.outboxDir),
     resolveCanonicalRealPath(tg.outboxDir),
     normalizePathOrUri(paths.runtimeDir),
@@ -1332,20 +1334,44 @@ export function maybeQueueTelegramOutgoing({
   });
 }
 
-const activeOutboxFlushes = new Set();
-
-export async function flushTelegramOutbox(
-  root = getProjectRoot(),
-  { fetchFn = fetch, now = Date.now(), timeoutMs = 30_000 } = {},
-) {
-  const { outboxDir } = tgPaths(root);
-  const lockKey = normalizePathOrUri(outboxDir) || outboxDir;
-  if (activeOutboxFlushes.has(lockKey)) {
-    return { sent: 0, remaining: 0, busy: true };
-  }
-  activeOutboxFlushes.add(lockKey);
+// Stop hook 與每個側欄各自有獨立的 JS 執行環境。只在交接時短暫鎖檔，
+// 網路請求期間由 PID 保留所有權，避免長輪詢超過一般檔案鎖的逾時。
+async function runTelegramWorker(root, name, busy, work) {
+  const path = join(getDataPaths(root).runtimeDir, 'telegram-' + name + '.pid');
+  const acquired = withFileLockSync(path, () => {
+    if (existsSync(path)) {
+      const pid = Number(readFileSync(path, 'utf8'));
+      if (!Number.isSafeInteger(pid) || pid <= 0) throw Error('Telegram 工作程序紀錄異常');
+      try {
+        process.kill(pid, 0);
+        return false;
+      } catch (err) {
+        if (err.code !== 'ESRCH') return false;
+      }
+    }
+    writeTextAtomic(path, String(process.pid), { allowDirectWrite: false });
+    return true;
+  });
+  if (!acquired) return busy;
   try {
-  if (!existsSync(outboxDir)) return { sent: 0, remaining: 0 };
+    return await work();
+  } finally {
+    withFileLockSync(path, () => {
+      if (existsSync(path) && readFileSync(path, 'utf8') === String(process.pid)) unlinkSync(path);
+    });
+  }
+}
+
+export async function flushTelegramOutbox(root = getProjectRoot(), options = {}) {
+  const { outboxDir } = tgPaths(root);
+  if (!existsSync(outboxDir) || !readdirSync(outboxDir).some(f => f.endsWith('.json'))) {
+    return { sent: 0, remaining: 0 };
+  }
+  return runTelegramWorker(root, 'outbox', { sent: 0, remaining: 0, busy: true },
+    () => drainTelegramOutbox(root, outboxDir, options));
+}
+
+async function drainTelegramOutbox(root, outboxDir, { fetchFn = fetch, now = Date.now(), timeoutMs = 30_000 }) {
 
   let files;
   try {
@@ -1488,9 +1514,6 @@ export async function flushTelegramOutbox(
   let remaining = 0;
   try { remaining = readdirSync(outboxDir).filter((f) => f.endsWith('.json')).length; } catch { /* ignore */ }
   return { sent: sentCount, remaining };
-  } finally {
-    activeOutboxFlushes.delete(lockKey);
-  }
 }
 
 /**
@@ -1542,9 +1565,14 @@ export function recordTelegramMcpSentFile(root = getProjectRoot(), filePath, now
   recordTelegramMcpSent(root, { filePath }, now);
 }
 
-export async function pollTelegramOnce(
-  root = getProjectRoot(),
-  { dispatchToConversation = null, fetchFn = fetch, timeoutSec = 20, now = null } = {},
+export async function pollTelegramOnce(root = getProjectRoot(), options = {}) {
+  return runTelegramWorker(root, 'poll', { ok: false, skipped: true, busy: true },
+    () => pollTelegramExclusive(root, options));
+}
+
+async function pollTelegramExclusive(
+  root,
+  { dispatchToConversation = null, fetchFn = fetch, timeoutSec = 20, now = null, isOwner = () => true } = {},
 ) {
   const cfg = loadTelegramConfig(root);
   if (!cfg.enabled || !cfg.botToken) {
@@ -1552,6 +1580,8 @@ export async function pollTelegramOnce(
   }
   const state = loadTelegramState(root);
   const res = await telegramGetUpdates(cfg.botToken, state.lastUpdateId + 1, { timeoutSec, fetchFn });
+  // 若長輪詢期間發生交接，保留原 offset，讓新側欄重新讀取並派發。
+  if (!isOwner()) return { ok: false, skipped: true };
   // Compute wall-clock AFTER long-polling returns (up to 20s wait) so `lastReceivedAt`,
   // desktop-mute override, and incoming prompt clock are never stale by up to 20 seconds.
   const resolvedNow = (typeof now === 'number' && Number.isFinite(now) && now > 0) ? now : Date.now();

@@ -10,6 +10,8 @@
  *   and `factKey` convergence blocking universal wildcard keys
  */
 
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolvePrompt } from './prompts.mjs';
 import {
@@ -17,9 +19,9 @@ import {
   getDataPaths,
   localDayKey,
   normalizeCustomPrompt,
-  readJsonSafe,
   renderPromptTemplate,
-  writeJsonAtomic,
+  withFileLockSync,
+  writeTextAtomic,
 } from './storage.mjs';
 import {
   buildRarityTable,
@@ -119,26 +121,25 @@ export function normalizePolicy(raw) {
   };
 }
 
-export function loadMemoryStore(root) {
-  const p = storePath(root);
-  const raw = readJsonSafe(p, null);
-  if (!raw || typeof raw !== 'object') {
-    const init = {
-      version: 1,
-      policy: normalizePolicy({}),
-      memories: [],
-      ruler: { n: 0, df: {} },
-      turnSeq: 0,
-      recentInjected: {},
-      traces: [],
-    };
-    writeJsonAtomic(p, init);
-    return init;
+// 版本只存在行程記憶體，不寫入存檔或模型上下文。
+const revisions = new WeakMap();
+const revision = bytes => createHash('sha256').update(bytes).digest('hex');
+
+function invalidStore() {
+  return Object.assign(new Error('長期記憶檔損壞或版本不支援。原檔已保留，請先檢查備份。'),
+    { code: 'MEMORY_STORE_INVALID' });
+}
+
+function normalizeStore(raw) {
+  if (!raw || (raw.version !== undefined && raw.version !== 1) ||
+      !Array.isArray(raw.memories) || raw.memories.some(m =>
+        !m || typeof m.id !== 'string' || !m.id || typeof m.text !== 'string')) {
+    throw invalidStore();
   }
   return {
     version: 1,
     policy: normalizePolicy(raw.policy),
-    memories: Array.isArray(raw.memories) ? raw.memories : [],
+    memories: raw.memories,
     ruler: raw.ruler && typeof raw.ruler === 'object' ? raw.ruler : { n: 0, df: {} },
     turnSeq: Math.max(0, Math.round(Number(raw.turnSeq) || 0)),
     recentInjected: raw.recentInjected && typeof raw.recentInjected === 'object' ? { ...raw.recentInjected } : {},
@@ -146,18 +147,71 @@ export function loadMemoryStore(root) {
   };
 }
 
-export function saveMemoryStore(store, root) {
-  const clean = {
-    version: 1,
-    policy: normalizePolicy(store.policy),
-    memories: Array.isArray(store.memories) ? store.memories : [],
-    ruler: store.ruler || { n: 0, df: {} },
-    turnSeq: Math.max(0, Math.round(Number(store.turnSeq) || 0)),
-    recentInjected: store.recentInjected && typeof store.recentInjected === 'object' ? store.recentInjected : {},
-    traces: Array.isArray(store.traces) ? store.traces.slice(-20) : [],
-  };
-  writeJsonAtomic(storePath(root), clean);
+function readStore(path) {
+  let bytes;
+  try {
+    bytes = readFileSync(path);
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  }
+  let raw;
+  try {
+    raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch {
+    throw invalidStore();
+  }
+  const store = normalizeStore(raw);
+  revisions.set(store, revision(bytes));
+  return store;
+}
+
+function commitStore(path, store) {
+  const clean = normalizeStore(store);
+  const text = JSON.stringify(clean, null, 2) + '\n';
+  writeTextAtomic(path, text, { allowDirectWrite: false });
+  const digest = revision(text);
+  revisions.set(clean, digest);
+  revisions.set(store, digest);
   return clean;
+}
+
+export function loadMemoryStore(root) {
+  const path = storePath(root);
+  // 初次啟動必須在取得鎖後再確認一次，避免蓋掉其他行程剛建立的資料。
+  return readStore(path) ?? withFileLockSync(path, () =>
+    readStore(path) ?? commitStore(path, { memories: [] }));
+}
+
+// 只供顯示與提示詞使用。損壞時保留人設、星汐和其他分頁，禁止把空白資料寫回。
+export function loadMemoryContext(root) {
+  try {
+    return loadMemoryStore(root);
+  } catch (err) {
+    if (err.code !== 'MEMORY_STORE_INVALID') throw err;
+    return { ...normalizeStore({ memories: [], policy: { enabled: false } }), storageError: err.message };
+  }
+}
+
+export function saveMemoryStore(store, root) {
+  const path = storePath(root);
+  return withFileLockSync(path, () => {
+    const current = readStore(path);
+    if (revisions.get(store) !== revisions.get(current)) {
+      throw Object.assign(new Error('記憶檔已變更，請重新讀取後再修改。'), { code: 'MEMORY_STORE_CONFLICT' });
+    }
+    return commitStore(path, store);
+  });
+}
+
+function updateStore(root, apply) {
+  const path = storePath(root);
+  return withFileLockSync(path, () => {
+    const store = readStore(path) ?? normalizeStore({ memories: [] });
+    const result = apply(store);
+    if (result.ok !== false && result.gate?.reason !== 'disabled') commitStore(path, store);
+    return result;
+  }, { staleMs: 120000 });
 }
 
 export function normalizeFactKey(k) {
@@ -337,8 +391,13 @@ function compareRecallRank(a, b) {
  * Recalls relevant active memories for a query without mutating reinforcement/activation.
  * Appends query to user speech ruler when `recordSample` is true.
  */
-export function recallMemories(query, { root, now = Date.now(), recordSample = false, saveTrace = false } = {}) {
-  const data = loadMemoryStore(root);
+export function recallMemories(query, options = {}) {
+  const { root, recordSample, saveTrace } = options;
+  const recall = data => recallFromStore(data, query, options);
+  return recordSample || saveTrace ? updateStore(root, recall) : recall(loadMemoryStore(root));
+}
+
+function recallFromStore(data, query, { root, now = Date.now(), recordSample = false, saveTrace = false }) {
   const policy = data.policy;
   if (!policy.enabled) {
     return { selected: [], rendered: '', gate: { blocked: false, reason: 'disabled' }, policy };
@@ -361,11 +420,8 @@ export function recallMemories(query, { root, now = Date.now(), recordSample = f
       gate: { blocked: true, infoScore, threshold: policy.queryGate },
       policy,
     };
-    if (recordSample || saveTrace) {
-      if (saveTrace) {
-        data.traces.push({ at: now, query: String(query || '').slice(0, 80), gateBlocked: true, infoScore, rows: [] });
-      }
-      saveMemoryStore(data, root);
+    if (saveTrace) {
+      data.traces.push({ at: now, query: String(query || '').slice(0, 80), gateBlocked: true, infoScore, rows: [] });
     }
     return out;
   }
@@ -520,25 +576,22 @@ export function recallMemories(query, { root, now = Date.now(), recordSample = f
   const rendered = selected.length ? formatRecalledBlock(selected, now, root) : '';
   const sortedAll = scored.slice().sort((a, b) => b.s.P - a.s.P || b.s.C - a.s.C);
 
-  if (recordSample || saveTrace) {
-    if (saveTrace) {
-      data.traces.push({
-        at: now,
-        query: String(query || '').slice(0, 80),
-        gateBlocked: false,
-        infoScore: Number.isFinite(infoScore) ? Number(infoScore.toFixed(2)) : 'inf',
-        selectedIds: selected.map((x) => x.m.id),
-        rows: sortedAll.slice(0, 12).map((r) => ({
-          id: r.m.id,
-          text: String(r.m.text || '').slice(0, 60),
-          C: Number(r.s.C.toFixed(3)),
-          A: Number(r.s.A.toFixed(3)),
-          P: Number(r.s.P.toFixed(3)),
-          omission: r.omission || (r.nearMiss ? 'near_miss' : 'selected'),
-        })),
-      });
-    }
-    saveMemoryStore(data, root);
+  if (saveTrace) {
+    data.traces.push({
+      at: now,
+      query: String(query || '').slice(0, 80),
+      gateBlocked: false,
+      infoScore: Number.isFinite(infoScore) ? Number(infoScore.toFixed(2)) : 'inf',
+      selectedIds: selected.map((x) => x.m.id),
+      rows: sortedAll.slice(0, 12).map((r) => ({
+        id: r.m.id,
+        text: String(r.m.text || '').slice(0, 60),
+        C: Number(r.s.C.toFixed(3)),
+        A: Number(r.s.A.toFixed(3)),
+        P: Number(r.s.P.toFixed(3)),
+        omission: r.omission || (r.nearMiss ? 'near_miss' : 'selected'),
+      })),
+    });
   }
 
   return {
@@ -572,7 +625,7 @@ export function formatRecalledBlock(selected, now = Date.now(), root) {
  * wiring configured `ownerPronoun` / `selfPronoun` and today's remaining quota cleanly.
  */
 export function buildInChatMemoryRule(root, { now = Date.now(), ownerName = '', selfName = '' } = {}) {
-  const data = loadMemoryStore(root);
+  const data = loadMemoryContext(root);
   const policy = data.policy;
   if (!policy.enabled) return '';
 
@@ -609,8 +662,11 @@ export function buildInChatMemoryRule(root, { now = Date.now(), ownerName = '', 
  * Handles daily quota, exact/near-text reinforcement `A' = A + 0.2*(1-A)`,
  * `supersedes`, and normalized `factKey` convergence.
  */
-export function rememberMemory(input, { root, now = Date.now(), bypassQuota = false } = {}) {
-  const data = loadMemoryStore(root);
+export function rememberMemory(input, options = {}) {
+  return updateStore(options.root, data => rememberInStore(data, input, options));
+}
+
+function rememberInStore(data, input, { root, now = Date.now(), bypassQuota = false }) {
   const policy = data.policy;
   if (!policy.enabled) {
     return { ok: false, message: '記憶功能目前是關閉狀態，請先在側邊欄開啟。' };
@@ -644,7 +700,6 @@ export function rememberMemory(input, { root, now = Date.now(), bypassQuota = fa
       m.activationAnchor = nowIso;
       m.reinforcedAt = nowIso;
       m.reinforceCount = (Number(m.reinforceCount) || 0) + 1;
-      saveMemoryStore(data, root);
       return {
         ok: true,
         reinforced: true,
@@ -731,7 +786,6 @@ export function rememberMemory(input, { root, now = Date.now(), bypassQuota = fa
   if (finalFactKey) {
     supersededIds.push(...convergeByFactKey(data, newId, nowIso));
   }
-  saveMemoryStore(data, root);
 
   return {
     ok: true,
@@ -743,17 +797,18 @@ export function rememberMemory(input, { root, now = Date.now(), bypassQuota = fa
 }
 
 export function mutateMemory(action, payload = {}, root) {
-  const data = loadMemoryStore(root);
+  return updateStore(root, data => mutateInStore(data, action, payload, root));
+}
+
+function mutateInStore(data, action, payload, root) {
   const now = Date.now();
   switch (action) {
     case 'updatePolicy': {
       data.policy = normalizePolicy({ ...data.policy, ...(payload.policy || {}) });
-      saveMemoryStore(data, root);
       return { ok: true, policy: data.policy };
     }
     case 'resetPolicy': {
       data.policy = normalizePolicy(DEFAULT_MEMORY_POLICY);
-      saveMemoryStore(data, root);
       return { ok: true, policy: data.policy };
     }
     case 'update':
@@ -785,7 +840,6 @@ export function mutateMemory(action, payload = {}, root) {
               .slice(0, 12);
       }
       m.updatedAt = new Date(now).toISOString();
-      saveMemoryStore(data, root);
       return { ok: true, memory: m };
     }
     case 'delete': {
@@ -793,7 +847,6 @@ export function mutateMemory(action, payload = {}, root) {
       const before = data.memories.length;
       data.memories = data.memories.filter((m) => String(m.id) !== id);
       if (data.memories.length === before) return { ok: false, error: '找不到該記憶條目' };
-      saveMemoryStore(data, root);
       return { ok: true };
     }
     case 'restore': {
@@ -801,14 +854,12 @@ export function mutateMemory(action, payload = {}, root) {
       if (!m) return { ok: false, error: '找不到該記憶條目' };
       delete m.superseded;
       m.activationAnchor = new Date(now).toISOString();
-      saveMemoryStore(data, root);
       return { ok: true, memory: m };
     }
     case 'supersede': {
       const m = data.memories.find((x) => String(x.id) === String(payload.id || ''));
       if (!m) return { ok: false, error: '找不到該記憶條目' };
       markSuperseded(m, 'manual', payload.reason || '手動收起（已被取代）', new Date(now).toISOString());
-      saveMemoryStore(data, root);
       return { ok: true, memory: m };
     }
     case 'reinforce': {
@@ -818,7 +869,6 @@ export function mutateMemory(action, payload = {}, root) {
       m.activation0 = clampNum(curA + 0.2 * (1 - curA), 0, 1, 1);
       m.activationAnchor = new Date(now).toISOString();
       m.reinforceCount = (Number(m.reinforceCount) || 0) + 1;
-      saveMemoryStore(data, root);
       return { ok: true, memory: m };
     }
     default:
@@ -862,7 +912,7 @@ export function listMemoriesCreatedOnDay(root, dayKey, { limit = 12 } = {}) {
  * Read-only query: active high-importance memory anchors (`importance >= minImportance`).
  */
 export function listCoreMemoryAnchors(root, { minImportance = 0.85, limit = 8 } = {}) {
-  const data = loadMemoryStore(root);
+  const data = loadMemoryContext(root);
   const matched = (data.memories || []).filter(
     (m) => m && !m.superseded && Number(m.importance || 0) >= minImportance,
   );
@@ -870,7 +920,7 @@ export function listCoreMemoryAnchors(root, { minImportance = 0.85, limit = 8 } 
 }
 
 export function getMemorySnapshot(root, now = Date.now()) {
-  const data = loadMemoryStore(root);
+  const data = loadMemoryContext(root);
   const policy = data.policy;
   const active = [];
   const archived = [];
@@ -884,6 +934,7 @@ export function getMemorySnapshot(root, now = Date.now()) {
   }
   active.sort((a, b) => Date.parse(b.createdAt || b.at || 0) - Date.parse(a.createdAt || a.at || 0));
   return {
+    storageError: data.storageError,
     policy,
     defaultRuleTemplate: buildDefaultMemoryRuleTemplate(),
     activeCount: active.length,

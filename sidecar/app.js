@@ -10,6 +10,7 @@
     snap: null,
     inProject: true,
     workspaceUris: [],
+    workspaceRevision: 0,
     currentSpriteUrl: '',
     starsLayout: [],
     selectedStarId: '',
@@ -92,6 +93,10 @@
   }
 
   async function apiFetch(url, opts = {}, { silent = false } = {}) {
+    const revision = state.workspaceRevision;
+    if (state.inProject === false && !/^\/api\/(state|version|context)(\?|$)/.test(url)) {
+      throw new Error('外部工作區待機');
+    }
     const fetcher = (window.sidecar && typeof window.sidecar.fetch === 'function')
       ? (u, o) => window.sidecar.fetch(u, o)
       : (u, o) => fetch(u, {
@@ -109,6 +114,7 @@
     }
 
     const raw = await r.text();
+    if (revision !== state.workspaceRevision) throw new Error('工作區已切換');
     let parsed = null;
     if (raw) {
       try {
@@ -2052,6 +2058,14 @@
     'prompts-only-custom',
   ]);
 
+  function enterStandby() {
+    state.inProject = false;
+    state.snap = null;
+    state.hasInitialSnap = false;
+    state.lastDataVersion = '';
+    updateProjectScopeUI();
+  }
+
   function updateProjectScopeUI() {
     const scopePill = $('scope-pill');
     const banner = $('standby-banner');
@@ -2385,6 +2399,7 @@
   }
 
   function renderSnapshot(snap, opts = {}) {
+    if (state.inProject === false || snap?.inProject === false) return;
     state.snap = snap;
     if (!snap) return;
 
@@ -2557,7 +2572,7 @@
     `).join('') || '<p class="muted-meta">還沒有心情變化記錄，在對話裡聊幾句自然會記錄下來。</p>');
 
     // Tab 2: Memory
-    $('mem-counts-badge').textContent = `${memory.activeCount} 活躍 / ${memory.archivedCount} 收起`;
+    $('mem-counts-badge').textContent = memory.storageError || `${memory.activeCount} 活躍 / ${memory.archivedCount} 收起`;
     $('mem-ruler-badge').textContent = `說話尺樣本 ${memory.rulerSamples || 0}`;
     renderMemoryList(memory);
 
@@ -2634,6 +2649,15 @@
     const lastRunText = sc.lastScheduledDate ? `上次定時：${sc.lastScheduledDate}` : '尚未觸發定時';
     $('xingxi-sched-summary').textContent =
       `今日切存素材 ${xingxi.todayMaterialChars || 0} 字 · ${lastRunText}${sc.lastStatus ? ` · ${sc.lastStatus}` : ''}`;
+    setHtmlStable($('xingxi-progress'), sc.ledgerError
+      ? '<p>拾星帳本讀取失敗，已暫停派發。請先檢查 .xingxi.json 與備份。</p>'
+      : (sc.pickups || []).filter(p => p.recent).map(p => {
+      const label = p.mode === 'card_only' ? '記憶卡或認識頁' : '日記';
+      if (p.status === 'confirmed') return `<p>${esc(p.date)} · ${label}已寫入</p>`;
+      const status = p.status === 'failed' ? '派發回報異常' : '等待' + label + '寫入確認';
+      return `<p>${esc(p.date)} · ${status}，不會自動重送。</p>
+        <button type="button" class="btn-secondary" data-retry-at="${Number(p.at)}">重試 ${esc(p.date)} 拾星</button>`;
+    }).join(''));
     setHtmlStable($('xingxi-sched-logs'), (sc.logs || []).slice(0, 6).map((l) => `
       <div class="row-item">
         <div class="row-top"><span>${esc(l.time || '')}</span></div>
@@ -3035,6 +3059,11 @@
   }
 
   async function refreshState({ force = false } = {}) {
+    const revision = state.workspaceRevision;
+    if (window.sidecar && window.parent !== window && !state.workspaceUris.length) {
+      enterStandby();
+      return;
+    }
     try {
       const qs = new URLSearchParams({
         conversationId: window.sidecar?.conversationId || '',
@@ -3043,6 +3072,8 @@
       let verToken = '';
       if (!force && state.hasInitialSnap) {
         const ver = await apiFetch(`/api/version?${qs.toString()}`, { method: 'GET' }, { silent: true });
+        if (revision !== state.workspaceRevision) return;
+        if (ver?.inProject === false) return enterStandby();
         if (!ver || !ver.ok) throw new Error('version check failed');
         verToken = String(ver.version || '');
         const wasOffline = state.pollFailures >= 3;
@@ -3056,6 +3087,8 @@
       }
 
       const res = await apiFetch(`/api/state?${qs.toString()}`, { method: 'GET' }, { silent: true });
+      if (revision !== state.workspaceRevision) return;
+      if (res?.inProject === false) return enterStandby();
       if (res && res.ok) {
         state.pollFailures = 0;
         if (verToken) {
@@ -3063,12 +3096,14 @@
         } else {
           // Force poll fetches full snapshot; let next version check sync token cleanly
           const ver = await apiFetch(`/api/version?${qs.toString()}`, { method: 'GET' }, { silent: true }).catch(() => null);
+          if (revision !== state.workspaceRevision) return;
           state.lastDataVersion = String(ver?.version || '');
         }
-        if (typeof res.inProject === 'boolean') state.inProject = res.inProject;
+        state.inProject = res.inProject ?? null;
         renderSnapshot(res);
       }
     } catch {
+      if (revision !== state.workspaceRevision) return;
       state.pollFailures += 1;
       if (state.pollFailures >= 3) {
         updateProjectScopeUI();
@@ -3645,23 +3680,39 @@
     showToast('已儲存定時拾星設定', 'ok', 2200);
   }));
 
-  $('btn-xingxi-pickup').addEventListener('click', () => withBusy($('btn-xingxi-pickup'), async () => {
-    const res = await apiFetch('/api/xingxi/pickup', {
-      method: 'POST',
-      body: JSON.stringify({
-        mode: $('xingxi-sched-mode').value,
-        conversationId: activeConversationId(),
-        workspaceUris: state.workspaceUris,
-        force: true,
-      }),
+  $('btn-xingxi-pickup').addEventListener('click', () => sendPickup($('btn-xingxi-pickup')));
+  $('xingxi-progress').addEventListener('click', event => {
+    const btn = event.target.closest('[data-retry-at]');
+    if (!btn) return;
+    const batch = state.snap?.xingxi?.scheduleConfig?.pickups?.find(p => p.at === Number(btn.dataset.retryAt));
+    if (batch && batch.status !== 'confirmed') return sendPickup(btn, batch);
+  });
+
+  function sendPickup(btn, batch) {
+    return withBusy(btn, async () => {
+      const res = await apiFetch('/api/xingxi/pickup', {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: batch?.mode || $('xingxi-sched-mode').value,
+          date: batch?.date,
+          retryAt: batch?.at,
+          conversationId: activeConversationId(),
+          workspaceUris: state.workspaceUris,
+          force: true,
+        }),
+      });
+      if (res?.snapshot) renderSnapshot(res.snapshot);
+      if (res?.action === 'dispatched') {
+        $('xingxi-sched-summary').textContent = `已派發 ${res.date} 拾星（切存 ${res.material?.turnCount || 0} 段）！`;
+      } else if (res?.action === 'pending') {
+        $('xingxi-sched-summary').textContent = '已有拾星正在處理。派發滿 10 分鐘後若仍未寫入，再手動重試。';
+      } else if (res?.action === 'changed') {
+        $('xingxi-sched-summary').textContent = '拾星狀態已更新，已取消重送。';
+      } else if (res?.action === 'no_target') {
+        $('xingxi-sched-summary').textContent = `已切存 ${res.date} 素材（${res.material?.turnCount || 0} 段），但目前無在線 gemini_cat 對話可派發。`;
+      }
     });
-    if (res?.snapshot) renderSnapshot(res.snapshot);
-    if (res?.action === 'dispatched') {
-      $('xingxi-sched-summary').textContent = `已派發給對話整理 ${res.date} 記憶卡與日記（切存 ${res.material?.turnCount || 0} 段）！`;
-    } else if (res?.action === 'no_target') {
-      $('xingxi-sched-summary').textContent = `已切存 ${res.date} 素材（${res.material?.turnCount || 0} 段），但目前無在線 gemini_cat 對話可派發。`;
-    }
-  }));
+  }
 
   // ---------- 10. Speak-Up Tab Events ----------
   function collectSelectedTargets() {
@@ -4640,9 +4691,12 @@
     requestAnimationFrame(animateStage);
 
     if (window.sidecar && typeof window.sidecar.getWorkspaceUris === 'function') {
+      const initialRevision = state.workspaceRevision;
       window.sidecar.onWorkspaceChange(async (uris) => {
+        const revision = ++state.workspaceRevision;
         state.workspaceUris = Array.isArray(uris) ? uris : [];
-        state.lastDataVersion = '';
+        enterStandby();
+        if (!state.workspaceUris.length) return;
         const res = await apiFetch('/api/context', {
           method: 'POST',
           body: JSON.stringify({
@@ -4650,12 +4704,13 @@
             workspaceUris: state.workspaceUris,
           }),
         }, { silent: true }).catch(() => null);
-        if (res) {
-          state.inProject = state.workspaceUris.length === 0 ? null : Boolean(res.inProject);
-          if (res.snapshot) renderSnapshot(res.snapshot);
+        if (revision === state.workspaceRevision && res?.inProject === true && res.snapshot) {
+          state.inProject = true;
+          renderSnapshot(res.snapshot);
         }
       });
-      state.workspaceUris = await window.sidecar.getWorkspaceUris().catch(() => []);
+      const initialUris = await window.sidecar.getWorkspaceUris().catch(() => []);
+      if (initialRevision === state.workspaceRevision) state.workspaceUris = initialUris;
     }
 
     await refreshState({ force: true });

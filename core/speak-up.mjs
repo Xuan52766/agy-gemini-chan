@@ -591,14 +591,15 @@ export function buildInChatSpeakUpRule(root) {
  * conversation never loses track of schedules/silence set in a previous window.
  * Returns `''` when neither silence nor upcoming plans exist (0 Token overhead).
  */
-export function buildStartupSpeakUpStateSummary(root, nowMs = Date.now()) {
+export function buildStartupSpeakUpStateSummary(root, nowMs = Date.now(), { portable = false } = {}) {
   const cfg = loadSpeakUpConfig(root);
   if (!cfg.enabled) return '';
   const state = loadSpeakUpState(root);
   const parts = [];
   if (state.silentUntil > nowMs) {
     parts.push(
-      `目前處於自主勿擾至 ${localClockDisplay(state.silentUntil)}${state.silentReason ? `（${state.silentReason}）` : ''}；若對方已回來聊天請呼叫 \`speak_up_plan({ action: "clear_silence" })\` 解除`,
+      `目前處於自主勿擾至 ${localClockDisplay(state.silentUntil)}${state.silentReason ? `（${state.silentReason}）` : ''}`
+        + (portable ? '' : '；若對方已回來聊天請呼叫 `speak_up_plan({ action: "clear_silence" })` 解除'),
     );
   }
   const upcoming = (state.plans || [])

@@ -10,6 +10,7 @@
  * visually in the Star Graph by age while staying readable forever.
  */
 
+import { randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import { isInternalPickupSkipText, TELEGRAM_INCOMING_MARKER, XINGXI_PICKUP_MARKER } from './markers.mjs';
@@ -27,6 +28,7 @@ import {
   readTextSafe,
   stripAntigravityWrappers,
   unwrapSidecarSystemEnvelope,
+  withFileLockSync,
   writeJsonAtomic,
   writeTextAtomic,
 } from './storage.mjs';
@@ -169,7 +171,9 @@ export function ensureXingxiArchive(root) {
     writeTextAtomic(cardPath, lines.join('\n'));
   }
   if (!existsSync(ledgerPath)) {
-    writeJsonAtomic(ledgerPath, { 已整理到: '', updatedAt: new Date().toISOString() });
+    withFileLockSync(ledgerPath, () => {
+      if (!existsSync(ledgerPath)) writeJsonAtomic(ledgerPath, { 已整理到: '', updatedAt: new Date().toISOString() });
+    });
   }
   return archiveFiles(root);
 }
@@ -530,8 +534,8 @@ export function parseMarkdownToStars(filePath, relName) {
 /**
  * Lists all readable archives in `data/xingxi/` (`card`, `diary`, optionally `原始對話/*.txt`).
  */
-export function listXingxiFiles(root, { includeRaw = false } = {}) {
-  const { xingxiDir } = ensureXingxiArchive(root);
+export function listXingxiFiles(root, { includeRaw = false, readOnly = false } = {}) {
+  const { xingxiDir } = readOnly ? archiveFiles(root) : ensureXingxiArchive(root);
   const files = [];
   const visit = (dir, prefix = '') => {
     for (const ent of readdirSync(dir, { withFileTypes: true })) {
@@ -995,22 +999,33 @@ export function searchXingxiArchive({ keyword = '', date = '', file = '', kind =
     return pageText(lines.join('\n'));
   }
 
+  const selected = {
+    all: files,
+    diary: diaryFiles,
+    raw: rawFiles,
+    wiki: wikiFiles,
+    card: files.filter(f => /^(?:記憶卡|记忆卡)\.md$/.test(f.name)),
+  }[effectiveKind];
   if (d) {
-    const shortD = d.length >= 10 ? d.slice(5) : d;
-    const hits = files.filter((x) => x.name.includes(d) || x.name.includes(shortD));
+    const fullDate = /^\d{4}-\d{2}-\d{2}$/.test(d);
+    const shortD = fullDate ? d.slice(5) : d;
+    const hits = selected.filter(x => x.name.includes(d));
+    if (effectiveKind === 'all') hits.sort((a, b) => Number(diaryFiles.includes(b)) - Number(diaryFiles.includes(a)));
     if (hits.length) {
       const full = hits.slice(0, 3).map((x) => `【${x.name}】\n${x.text}`).join('\n\n');
       return pageText(full);
     }
     const inlineHits = [];
-    for (const f of files) {
+    for (const f of selected) {
+      // 舊版月誌只寫 MM-DD，年份必須由月誌檔名確認。
+      const sameMonth = fullDate && f.name.includes(d.slice(0, 7));
       const fLines = f.text.split(/\r?\n/);
       const block = [];
       let collecting = false;
       for (const l of fLines) {
         const t = l.trim();
         const isEntryStart = /^-\s*\*\*\d{2}-\d{2}/.test(t) || /^#{2,3}\s*\d{4}-\d{2}-\d{2}/.test(t);
-        if (isEntryStart) collecting = t.includes(shortD) || t.includes(d);
+        if (isEntryStart) collecting = t.includes(d) || (sameMonth && t.startsWith('- **' + shortD));
         if (collecting) block.push(l);
       }
       if (block.length) inlineHits.push(`【${f.name}】\n${block.join('\n')}`);
@@ -1025,7 +1040,7 @@ export function searchXingxiArchive({ keyword = '', date = '', file = '', kind =
   }
 
   if (fName && !k) {
-    const hits = files.filter((x) => x.name.includes(fName));
+    const hits = selected.filter((x) => x.name.includes(fName));
     if (!hits.length) return { ok: false, text: `找不到檔案：${fName}` };
     const full = hits.slice(0, 2).map((x) => `【${x.name}】\n${x.text}`).join('\n\n');
     return pageText(full);
@@ -1036,15 +1051,7 @@ export function searchXingxiArchive({ keyword = '', date = '', file = '', kind =
     ? searchWikiPages(root, k, { limit: 8, excerptChars: 180, includeRelations: true })
     : [];
 
-  const scopeFiles = effectiveKind === 'wiki'
-    ? []
-    : files.filter((f) => {
-        if (/^(?:認識|认识)\//.test(f.name)) return false;
-        if (effectiveKind === 'diary') return /^(?:日記|日记)\//.test(f.name);
-        if (effectiveKind === 'card') return /記憶卡|记忆卡/.test(f.name);
-        if (effectiveKind === 'raw') return /^(?:原始對話|原始对话)\//.test(f.name);
-        return true;
-      });
+  const scopeFiles = selected.filter(f => !/^(?:認識|认识)\//.test(f.name));
 
   const results = [];
   for (const f of scopeFiles) {
@@ -1236,16 +1243,62 @@ function stripLeadingDiaryHeading(body, day) {
   return out;
 }
 
-export function advanceXingxiWatermark(root, ts = Date.now()) {
-  const val = Number(ts) || 0;
-  if (val <= 0) return 0;
-  const { ledgerPath } = ensureXingxiArchive(root);
-  const ledger = readJsonSafe(ledgerPath, { 已整理到: '' }) || { 已整理到: '' };
-  const next = Math.max(Number(ledger['水位Ms'] || 0), val);
-  ledger['水位Ms'] = next;
-  ledger.updatedAt = new Date().toISOString();
-  writeJsonAtomic(ledgerPath, ledger);
-  return next;
+function previousLocalDay(nowMs) {
+  const yesterday = new Date(nowMs);
+  yesterday.setDate(yesterday.getDate() - 1);
+  return localDayKey(yesterday.getTime());
+}
+
+function readLedger(path) {
+  const ledger = JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''));
+  for (const item of [ledger, ledger?.pickups ?? {}, ledger?.watermarks ?? {}]) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw Error('拾星帳本格式錯誤');
+  }
+  for (const batch of Object.values(ledger.pickups || {})) {
+    if (!batch?.id || !['sending', 'waiting', 'confirmed', 'failed'].includes(batch.status)
+        || !Number.isFinite(batch.at) || !Number.isFinite(batch.cutoff)) throw Error('拾星批次格式錯誤');
+  }
+  return ledger;
+}
+
+function updateLedger(path, change) {
+  return withFileLockSync(path, () => {
+    const ledger = readLedger(path);
+    const result = change(ledger);
+    if (result?.ok) {
+      ledger.updatedAt = new Date().toISOString();
+      writeTextAtomic(path, JSON.stringify(ledger, null, 2) + '\n', { allowDirectWrite: false });
+    }
+    return result;
+  });
+}
+
+function advanceDay(ledger, ts) {
+  if (!(ts > 0)) return;
+  const old = Number(ledger.水位Ms || 0);
+  ledger.watermarks ??= {};
+  if (old > 0) ledger.watermarks[localDayKey(old)] ??= old;
+  const day = localDayKey(ts);
+  ledger.watermarks[day] = Math.max(ledger.watermarks[day] || 0, ts);
+  ledger.水位Ms = Math.max(old, ts);
+}
+
+function confirmBatch(ledger, batch) {
+  batch.status = 'confirmed';
+  advanceDay(ledger, batch.cutoff);
+}
+
+export function writePickupCard(root, pickupId, write) {
+  if (pickupId === undefined) return write();
+  return updateLedger(ensureXingxiArchive(root).ledgerPath, ledger => {
+    const batch = Object.values(ledger.pickups || {}).find(b => b.id === pickupId);
+    if (!pickupId || batch?.mode !== 'card_only' || batch.status === 'confirmed') {
+      return { ok: false, error: '拾星編號已失效或模式錯誤，未寫入。' };
+    }
+    const result = write();
+    if (result.ok) confirmBatch(ledger, batch);
+    return result;
+  });
 }
 
 export function readExistingDiarySnippet(root, day, maxChars = 1500) {
@@ -1264,46 +1317,44 @@ export function readExistingDiarySnippet(root, day, maxChars = 1500) {
  * enforces historical read-only lock (`allowHistorical: false` blocks overwriting
  * already-archived diaries older than yesterday), and advances `.xingxi.json` progress.
  */
-export function appendDiary({ date = localDayKey(), entry = '', now = Date.now(), allowHistorical = false } = {}, root) {
+export function appendDiary({ date = localDayKey(), entry = '', now = Date.now(), allowHistorical = false, pickupId } = {}, root) {
   const { diaryDir, ledgerPath } = ensureXingxiArchive(root);
   const nowMs = Number(now) || Date.now();
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(date).trim()) ? String(date).trim() : localDayKey(nowMs);
   const body = stripLeadingDiaryHeading(entry, day);
   if (!body) return { ok: false, error: '日記內容不可為空' };
 
-  const path = join(diaryDir, `${day}.md`);
-  const prev = readTextSafe(path, '');
-  const prevClean = prev.trim();
+  return updateLedger(ledgerPath, ledger => {
+    const batch = ledger.pickups?.[day];
+    if (pickupId !== undefined && (!pickupId || batch?.id !== pickupId || batch.mode === 'card_only' || batch.status === 'confirmed')) {
+      return { ok: false, error: '拾星編號已失效或日期不符，未寫入。' };
+    }
+    const path = join(diaryDir, `${day}.md`);
+    const prev = existsSync(path) ? readFileSync(path, 'utf8') : '';
+    const prevClean = prev.trim();
 
-  // Historical read-only lock: archived diaries older than yesterday cannot be rewritten by AI
-  const yesterday = localDayKey(nowMs - 86_400_000);
-  if (!allowHistorical && day < yesterday && existsSync(path) && prevClean.length > 0) {
-    return {
-      ok: false,
-      readOnly: true,
-      date: day,
-      error: '該日期日記已封存為唯讀，不可回頭修改歷史；若發現當時記錯，請改用 xingxi_diary 在今天的日記裡補寫勘誤說明。',
-    };
-  }
+    // Historical read-only lock: archived diaries older than yesterday cannot be rewritten by AI
+    const yesterday = previousLocalDay(nowMs);
+    if (!allowHistorical && day < yesterday && existsSync(path) && prevClean.length > 0) {
+      return {
+        ok: false,
+        readOnly: true,
+        date: day,
+        error: '該日期日記已封存為唯讀，不可回頭修改歷史；若發現當時記錯，請改用 xingxi_diary 在今天的日記裡補寫勘誤說明。',
+      };
+    }
 
-  if (prevClean && prevClean.includes(body)) {
-    return { ok: true, path, date: day, skippedDuplicate: true };
-  }
-
-  const header = prevClean ? '' : `# ${day} 日記\n\n`;
-  const sep = prevClean && !prev.endsWith('\n\n') ? (prev.endsWith('\n') ? '\n' : '\n\n') : '';
-  writeTextAtomic(path, `${prev}${sep}${header}${body}\n`);
-
-  const ledger = readJsonSafe(ledgerPath, {}) || {};
-  if (!ledger['已整理到'] || day > ledger['已整理到']) {
-    ledger['已整理到'] = day;
-  }
-  if (day === localDayKey(nowMs)) {
-    ledger['水位Ms'] = Math.max(Number(ledger['水位Ms'] || 0), nowMs);
-  }
-  ledger.updatedAt = new Date(nowMs).toISOString();
-  writeJsonAtomic(ledgerPath, ledger);
-  return { ok: true, path, date: day };
+    const skippedDuplicate = prevClean.includes(body);
+    if (!skippedDuplicate) {
+      const header = prevClean ? '' : `# ${day} 日記\n\n`;
+      const sep = prevClean && !prev.endsWith('\n\n') ? (prev.endsWith('\n') ? '\n' : '\n\n') : '';
+      writeTextAtomic(path, `${prev}${sep}${header}${body}\n`, { allowDirectWrite: false });
+    }
+    if (!ledger.已整理到 || day > ledger.已整理到) ledger.已整理到 = day;
+    if (pickupId) confirmBatch(ledger, batch);
+    else if (!batch && !skippedDuplicate && day === localDayKey(nowMs)) advanceDay(ledger, nowMs);
+    return { ok: true, path, date: day, skippedDuplicate };
+  });
 }
 
 /**
@@ -1336,9 +1387,10 @@ export function syncLedgerWithRealDiaries(root) {
   }
 
   if (latestDiaryDate && latestDiaryDate !== String(ledger['已整理到'] || '')) {
-    ledger['已整理到'] = latestDiaryDate;
-    ledger.updatedAt = new Date().toISOString();
-    writeJsonAtomic(ledgerPath, ledger);
+    return updateLedger(ledgerPath, current => {
+      if (!current.已整理到 || latestDiaryDate > current.已整理到) current.已整理到 = latestDiaryDate;
+      return { ok: true, current };
+    }).current;
   }
   return ledger;
 }
@@ -1348,10 +1400,10 @@ function appendMaterialBlock(rawFilePath, headerLine, bodyLines) {
   if (!body) return false;
   const fullBlock = `${headerLine}\n${body}\n`;
   if (!existsSync(rawFilePath)) {
-    writeTextAtomic(rawFilePath, fullBlock);
+    writeTextAtomic(rawFilePath, fullBlock, { allowDirectWrite: false });
     return true;
   }
-  const prev = readTextSafe(rawFilePath, '');
+  const prev = readFileSync(rawFilePath, 'utf8');
   if (prev.includes(body)) return false;
 
   // dsh-xingxi v0.3.6: longest-common-prefix / line-level delta append so later turns on the
@@ -1367,6 +1419,8 @@ function appendMaterialBlock(rawFilePath, headerLine, bodyLines) {
   for (const line of bodyLines) {
     const t = String(line || '').trim();
     if (!t) continue;
+    // 多行訊息整段比對，保留不同訊息裡相同的後續行。
+    if (t.includes('\n') && prev.includes('\n' + t + '\n')) continue;
     if (/^【.+】$/.test(t)) {
       pendingSectionHeader = t;
       continue;
@@ -1380,7 +1434,7 @@ function appendMaterialBlock(rawFilePath, headerLine, bodyLines) {
     deltaLines.push(line);
   }
   if (!deltaLines.length) return false;
-  writeTextAtomic(rawFilePath, `${prev.trimEnd()}\n\n── 之後 ──\n${deltaLines.join('\n')}\n`);
+  writeTextAtomic(rawFilePath, `${prev.trimEnd()}\n\n── 之後 ──\n${deltaLines.join('\n')}\n`, { allowDirectWrite: false });
   return true;
 }
 
@@ -1404,9 +1458,9 @@ export function prepareXingxiPickupMaterial(
   const { rawDir, ledgerPath } = ensureXingxiArchive(root);
   mkdirSync(rawDir, { recursive: true });
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(date).trim()) ? String(date).trim() : localDayKey(now);
-  const ledger = readJsonSafe(ledgerPath, { 已整理到: '', 水位Ms: 0 }) || { 已整理到: '', 水位Ms: 0 };
+  const ledger = readLedger(ledgerPath);
   const hasExplicitMin = Number(minTs) > 0;
-  const watermark = hasExplicitMin ? Number(minTs) : Number(ledger['水位Ms'] || 0);
+  const watermark = hasExplicitMin ? Number(minTs) : Number(ledger.watermarks?.[day] ?? ledger.水位Ms ?? 0);
   const watermarkDay = watermark > 0 ? localDayKey(watermark) : '';
   const cutoffTs = Number(maxTs) > 0 ? Number(maxTs) : Number(now) || 0;
   const targetKey = canonicalSessionKey(targetConvId);
@@ -1516,7 +1570,7 @@ export function prepareXingxiPickupMaterial(
   const rawFilePath = join(rawDir, `${day}.txt`);
   let appended = false;
   if (linesOut.length) {
-    appended = appendMaterialBlock(rawFilePath, `# ${day} 對話原始料`, linesOut);
+    appended = withFileLockSync(rawFilePath, () => appendMaterialBlock(rawFilePath, `# ${day} 對話原始料`, linesOut));
   }
 
   const fullText = linesOut.join('\n');
@@ -1708,11 +1762,13 @@ export async function executeXingxiPickup({
   targetConvId = '',
   sender = null,
   force = false,
+  retryAt,
 } = {}) {
   const nowDate = now instanceof Date ? now : new Date(now);
   const nowMs = nowDate.getTime();
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw Error('拾星日期格式錯誤');
   const todayStr = date || localDayKey(nowMs);
-  const yesterdayStr = localDayKey(nowMs - 86400000);
+  const yesterdayStr = previousLocalDay(nowMs);
   const cfg = loadXingxiConfig(root);
   const effectiveMode = scheduleMode || cfg.scheduleMode || 'both';
   let targetDateStr = todayStr;
@@ -1738,9 +1794,24 @@ export async function executeXingxiPickup({
     }
   }
 
+  const { ledgerPath } = ensureXingxiArchive(root);
+  const previous = readLedger(ledgerPath).pickups?.[targetDateStr];
+  if (retryAt !== undefined && (previous?.at !== retryAt || previous?.status === 'confirmed')) {
+    return { action: 'changed', date: targetDateStr, cfg };
+  }
+  if (previous && previous.status !== 'confirmed') {
+    if (trigger === 'scheduled') {
+      saveXingxiConfig({ lastScheduledDate: targetDateStr, lastScheduledAt: nowMs }, root);
+      return { action: 'empty_skipped', reason: 'pending', date: targetDateStr, cfg };
+    }
+    if (!force || (previous.status !== 'failed' && nowMs - previous.at < 600000)) {
+      return { action: 'pending', date: targetDateStr, cfg };
+    }
+  }
   const material = prepareXingxiPickupMaterial(root, { date: targetDateStr, now: nowMs, targetConvId });
   const existingDiary = readExistingDiarySnippet(root, targetDateStr, 200);
-  const nothingNewToArchive = !material.hasContent || (!material.hasNewDelta && Boolean(existingDiary));
+  const nothingNewToArchive = !material.hasContent || (!material.hasNewDelta && Boolean(existingDiary))
+    || (previous?.status === 'confirmed' && previous.mode === effectiveMode && !material.turnCount && !material.appended);
   if (trigger === 'scheduled' && !force && nothingNewToArchive) {
     cfg.lastScheduledDate = targetDateStr;
     cfg.lastScheduledAt = nowMs;
@@ -1757,29 +1828,45 @@ export async function executeXingxiPickup({
     return { action: 'no_target', date: targetDateStr, catchUp: isCatchUp, material, cfg };
   }
 
-  const prompt = buildXingxiPickupPrompt(root, { date: targetDateStr, scheduleMode: effectiveMode, material });
-  await sender(targetConvId, prompt);
-
-  // dsh-xingxi v0.3.2: only mark lastScheduledDate AFTER sender succeeds so early failures can retry
-  if (trigger === 'scheduled') {
-    cfg.lastScheduledDate = targetDateStr;
-    cfg.lastScheduledAt = nowMs;
-    saveXingxiConfig(cfg, root);
+  const pickupId = randomUUID();
+  const tool = effectiveMode === 'card_only' ? '最後一次 xingxi_append 或 xingxi_wiki_write' : 'xingxi_diary';
+  const prompt = buildXingxiPickupPrompt(root, { date: targetDateStr, scheduleMode: effectiveMode, material })
+    + '\n本批請只在 ' + tool + ' 的工具參數加上 "pickupId":"' + pickupId + '"，用於確認寫入。不要寫入正文或另發訊息。';
+  // 僅鎖住帳本更新。等待 AGY 時，MCP 可能已開始寫入。
+  const reserved = updateLedger(ledgerPath, ledger => {
+    ledger.pickups ??= {};
+    const current = ledger.pickups[targetDateStr];
+    if (current?.id !== previous?.id || current?.status !== previous?.status) return { ok: false };
+    ledger.pickups[targetDateStr] = { id: pickupId, mode: effectiveMode, at: nowMs, cutoff: material.maxSeenTs, status: 'sending' };
+    return { ok: true };
+  });
+  if (!reserved.ok) return { action: 'pending', date: targetDateStr, cfg };
+  const settle = status => updateLedger(ledgerPath, ledger => {
+    const batch = ledger.pickups?.[targetDateStr];
+    if (batch?.id !== pickupId || batch.status !== 'sending') return { ok: false };
+    batch.status = status;
+    return { ok: true };
+  });
+  try {
+    await sender(targetConvId, prompt);
+  } catch (err) {
+    settle('failed');
+    throw err;
   }
-
-  // Advance millisecond watermark after clean dispatch
-  if (material.maxSeenTs > 0) {
-    advanceXingxiWatermark(root, material.maxSeenTs);
-  }
+  settle('waiting');
 
   const tag = trigger === 'scheduled'
     ? (isCatchUp ? '錯過定時補跑已派發' : '定時拾星已派發')
     : '手動拾星已派發';
   const freshCfg = loadXingxiConfig(root);
+  if (trigger === 'scheduled' && (!freshCfg.lastScheduledDate || freshCfg.lastScheduledDate <= targetDateStr)) {
+    freshCfg.lastScheduledDate = targetDateStr;
+    freshCfg.lastScheduledAt = nowMs;
+  }
   appendXingxiLog(freshCfg, `${tag}（${targetDateStr} · 模式 ${effectiveMode} · 素材 ${material.turnCount} 段 → 對話 ${targetConvId.slice(-6)}）`, nowMs);
   saveXingxiConfig(freshCfg, root);
 
-  return { action: 'dispatched', date: targetDateStr, catchUp: isCatchUp, mode: effectiveMode, material, prompt, cfg: freshCfg };
+  return { action: 'dispatched', pickupId, date: targetDateStr, catchUp: isCatchUp, mode: effectiveMode, material, prompt, cfg: freshCfg };
 }
 
 const DIARY_SPLIT_CHARS = '我他她的了是在有和跟與及或就都也還又被把將給對向往從到去來說想問聽看寫讀吃喝玩睡買等著過完好沒不很太真只才卻但而這那其個種些裡中內外上下前後早午晚一兩二三四五六七八九十百半多幾每再已正先並更於為以所當隻條封場杯碗件份句篇段本能會要得讓令使';
@@ -1909,10 +1996,12 @@ export function buildSessionStartupContext(
     maxDiaryChars = 4000,
     olderIndexDays = 27,
     maxOlderIndexChars = 1200,
+    readOnly = false,
+    portable = false,
   } = {},
 ) {
-  const { cardPath, ledgerPath } = ensureXingxiArchive(root);
-  const files = listXingxiFiles(root);
+  const { cardPath, ledgerPath } = readOnly ? archiveFiles(root) : ensureXingxiArchive(root);
+  const files = listXingxiFiles(root, { readOnly });
   const cardText = readTextSafe(cardPath, '');
 
   const populatedSections = [];
@@ -1954,18 +2043,20 @@ export function buildSessionStartupContext(
   if (populatedSections.length) {
     const fullCard = populatedSections.join('\n\n');
     const isTruncated = maxCardChars > 0 && fullCard.length > maxCardChars;
-    const joinedCard = isTruncated
-      ? `${fullCard.slice(0, maxCardChars)}\n…（記憶卡總長 ${fullCard.length} 字，以上顯示前 ${maxCardChars} 字；需要全文請呼叫 \`xingxi\`，長篇人物／偏好／經歷建議拆入 \`認識/\` 主題頁並以 \`xingxi_wiki_write\` 維護）`
-      : fullCard;
+    const shownCard = isTruncated ? fullCard.slice(0, maxCardChars) : fullCard;
+    const notice = !isTruncated ? '' : portable ? '\n…（記憶卡節錄）'
+      : `\n…（記憶卡總長 ${fullCard.length} 字，以上顯示前 ${maxCardChars} 字；需要全文請呼叫 \`xingxi\`，長篇人物／偏好／經歷建議拆入 \`認識/\` 主題頁並以 \`xingxi_wiki_write\` 維護）`;
+    const joinedCard = shownCard + notice;
     blocks.push(`【星汐長期記憶卡（開新對話自動注入｜已整理到：${ledger['已整理到'] || '持續累積中'}）】\n${joinedCard}`);
   } else {
-    blocks.push('【星汐長期記憶卡】記憶卡目前剛建檔還沒有寫入具體經歷；若這段對話裡有值得長留一週以上的約定、性格或里程碑，記得用 `xingxi_append` 寫入記憶卡，長篇主題可寫入 `xingxi_wiki_write`。');
+    if (!portable) blocks.push('【星汐長期記憶卡】記憶卡目前剛建檔還沒有寫入具體經歷；若這段對話裡有值得長留一週以上的約定、性格或里程碑，記得用 `xingxi_append` 寫入記憶卡，長篇主題可寫入 `xingxi_wiki_write`。');
   }
 
   const wikiCatalogHeader = resolvePrompt('xingxi.wikiCatalogHeader', { wikiDir: getWikiDir(root) }, root);
   const wikiCatalogBlock = renderWikiCatalogBlock(root, {
     maxChars: maxWikiCatalogChars,
-    header: wikiCatalogHeader,
+    header: portable ? '【我寫過的認識】主題目錄' : wikiCatalogHeader,
+    portable,
   });
   if (wikiCatalogBlock) {
     blocks.push(wikiCatalogBlock);
@@ -1991,10 +2082,10 @@ export function buildSessionStartupContext(
     );
     const unindexed = olderPool.slice(indexedCount);
     const indexBlock = indexLines.length
-      ? `\n\n更早日記關鍵字索引（想看細節可呼叫 \`xingxi_read\` 查對應日期）：\n${indexLines.join('\n')}`
+      ? `\n\n更早日記關鍵字索引${portable ? '' : '（想看細節可呼叫 `xingxi_read` 查對應日期）'}：\n${indexLines.join('\n')}`
       : '';
     const tailNote = unindexed.length
-      ? `\n（更早還有 ${unindexed.length} 天日記：${unindexed[unindexed.length - 1].date} ~ ${unindexed[0].date}，需要細節可用 \`xingxi_read\` 查）`
+      ? `\n（更早還有 ${unindexed.length} 天日記：${unindexed[unindexed.length - 1].date} ~ ${unindexed[0].date}${portable ? '' : '，需要細節可用 `xingxi_read` 查'}）`
       : '';
     blocks.push(`【星汐近期日記（最近 ${shownCount} 天）】\n${recentParts.join('\n\n')}${indexBlock}${tailNote}`);
   }
@@ -2019,6 +2110,12 @@ export function readXingxiArchiveFile(relName, root) {
 
 export function getXingxiSnapshot(root) {
   const graph = buildStarGraph(root);
+  let ledger;
+  try { ledger = readLedger(archiveFiles(root).ledgerPath); }
+  catch { ledger = null; }
+  const earliest = previousLocalDay(Date.now());
+  const pickups = Object.entries(ledger?.pickups || {}).sort(([a], [b]) => b.localeCompare(a))
+    .slice(0, 7).map(([date, batch]) => ({ date, mode: batch.mode, status: batch.status, at: batch.at, recent: date >= earliest }));
   const card = readMemoryCard(root);
   const cfg = loadXingxiConfig(root);
   const allFiles = listXingxiFiles(root, { includeRaw: true });
@@ -2076,6 +2173,8 @@ export function getXingxiSnapshot(root) {
     backups: listXingxiBackups(root).slice(0, 20),
     scheduleConfig: {
       ...cfg,
+      pickups,
+      ledgerError: !ledger,
       logs: (cfg.logs || []).slice().reverse(),
     },
     todayMaterialChars,

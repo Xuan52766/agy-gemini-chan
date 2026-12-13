@@ -60,6 +60,14 @@
 
 ---
 
+### 私人對話典藏（選用）
+
+想在沒有 AGY 的電腦上檢查人設、日記和心情能否組成新對話，可執行 `node scripts/context.mjs summary`。詳細用法見[離線組裝新對話](docs/context.md)。
+
+需要將程式、立繪、個人資料及已建立的典藏一起帶走時，請參閱[離線搬家與還原驗證](docs/portable.md)。搬家包是未加密的私人 ZIP，不會自行上傳。
+
+如需在離開 AGY 後保留聊天原文與附件，請參閱[本機對話典藏與搬移](docs/archive.md)。典藏預設關閉，啟用後保存在 `data/archive/`，**需另外備份**。一般個人 ZIP 與升級快照都不包含這份典藏。
+
 ## 快速開始
 
 ### 1. 環境需求
@@ -96,7 +104,7 @@ node scripts/setup-sidecar.mjs
 
 ### 4. 建議設定
 
-- **MCP 權限**：在 Antigravity 權限規則中把 `mcp(gemini-cat_companion/*)` 設為 `Allow`，避免記憶、心情等工具每次都跳出授權確認（使用 Telegram 遠端對話時特別需要）。
+- **MCP 權限**：依需要在可信任的工作區授權工具。建議保留跨專案的權限確認，避免對全部工作區一律允許 `mcp(gemini-cat_companion/*)`。
 - **主動搭話**：預設為試運行（不會真的開口）。到「搭話」分頁調好時段後，取消勾選「試運行」即可正式啟用。
 
 ---
@@ -150,7 +158,9 @@ Windows 也可以雙擊 `scripts\update.cmd`。升級前會自動備份 `data/` 
 <details>
 <summary><strong>同時開了其他專案，會不會被影響？</strong></summary>
 
-不會。外掛只在本專案是**第 1 個（主要）工作區**時啟動；作為輔助資料夾或切到其他專案時，所有 Hooks 與側邊欄都會靜默待機，不注入任何內容。
+本專案是**第 1 個（主要）工作區**時，Hooks 才會注入伴侶內容。側邊欄收到外部工作區通知後會隱藏私人面板，帶有該工作區資訊的狀態查詢不會回傳個人快照。待機期間背景排程仍可能為已登記的貓窩對話運作。全域註冊的 MCP 工具可能仍對其他工作區可見，請只在可信任的專案授予工具權限。
+
+AGY 執行 `call_mcp_tool` 時，`PreToolUse` 會檢查 `gemini-cat_companion` 的工作區。主要工作區不符時會要求宿主拒絕，未提供工作區清單時則檢查宿主傳入的 `cwd`。其餘呼叫回傳 `ask`，由 AGY 沿用已記住的授權或詢問使用者，包含其他 MCP 伺服器。此保護依賴 AGY 載入並執行 Hook，不涵蓋其他客戶端直接啟動的 MCP 程序。
 
 </details>
 
@@ -245,6 +255,7 @@ Skills：`/xingxi`（記憶卡、主題頁、日記檢索與拾星歸檔）、`/
 <summary><strong>Telegram 安全模型</strong></summary>
 
 - **純出站 Long Polling**：由 Sidecar 主動輪詢 `api.telegram.org`，不需公網 IP、Port Forwarding 或反向代理。
+- **避免多個側欄重複推送**：同一資料目錄由最新啟動的側欄接手背景工作，收訊與寄件匣各自限制同時只有一個程序處理。Windows 會在啟動時透過 PowerShell 查詢一次 AGY 父程序，辨識成功後會在 AGY 退出時停止側欄。若曾使用會殘留背景程序的舊版，首次升級請先完整退出 AGY 並確認舊側欄已結束。
 - **綁定保護與速率限制**：配對碼由 `crypto.randomInt` 產生；同一來源 `/bind` 連續失敗 5 次鎖定 15 分鐘；預設 `lockSingleChat`，首次綁定後阻擋其他帳號接入。
 - **輸入中和與路徑驗證**：`neutralizeTelegramMarkers` 跳脫外部訊息夾帶的內部標籤；外傳檔案經 `realpathSync.native` 解析，封鎖 `.env`、`*.pem` / `*.key`、`id_rsa*`、`credentials*.json`、`data/**/config.json`、`runtime/`、`.git/` 與 symlink / junction 跳脫。
 - **桌面活躍自動靜音**：桌面端對話後的設定窗期內（預設 15 分鐘），非 Telegram 觸發的推播會切換為 `skip` 或 `silent`；來自 Telegram 的提問一律即時回覆。

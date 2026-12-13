@@ -12,7 +12,7 @@
 
 import { createHash } from 'node:crypto';
 import { classifyInputSource, loadRegisteredSessions, registerProjectConversation } from '../core/bridge.mjs';
-import { buildInChatMemoryRule, loadMemoryStore, recallMemories } from '../core/memory.mjs';
+import { buildInChatMemoryRule, loadMemoryContext, recallMemories } from '../core/memory.mjs';
 import { buildInChatMoodRule, buildSessionMoodAnchor, consumeMoodInjection, getMoodSnapshot, loadMoodConfig } from '../core/mood.mjs';
 import { getNestSnapshot, consumePendingNestContext, loadNestState, setNestActivity, wakeFromSleep } from '../core/nest.mjs';
 import { resolvePersona } from '../core/persona.mjs';
@@ -176,7 +176,8 @@ function main() {
   const persona = resolvePersona({ root: ROOT, sessionId: sid });
   const personaHash = computePersonaHash(persona);
   const moodCfgNow = loadMoodConfig(ROOT);
-  const memPolicyNow = loadMemoryStore(ROOT).policy;
+  const { policy: memPolicyNow, storageError } = loadMemoryContext(ROOT);
+  if (storageError) appendLogLine(LOG, storageError);
   const spCfgNow = loadSpeakUpConfig(ROOT);
   const promptOverridesNow = loadPromptOverrides(ROOT);
   const rulesHash = computeRulesHash(moodCfgNow, memPolicyNow, spCfgNow, promptOverridesNow);
@@ -304,7 +305,7 @@ function main() {
   }
 
   // 2. Fish Memory recall (only on genuine human dialogue or nest event, never on speak-up / work / xingxi-pickup)
-  if (cleanHumanInput && (isUserTurn || sourceKind === 'nest-event')) {
+  if (!storageError && cleanHumanInput && (isUserTurn || sourceKind === 'nest-event')) {
     const recalled = recallMemories(cleanHumanInput, {
       root: ROOT,
       recordSample: isUserTurn,

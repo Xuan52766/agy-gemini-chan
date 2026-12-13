@@ -465,7 +465,7 @@ export function writeWikiPage(root, { title, content = '', mode = 'replace', now
  * Renders the compact startup Wiki catalog block (`<= maxChars`).
  * Returns `''` when no Wiki pages exist yet (0 Token overhead for legacy users).
  */
-export function renderWikiCatalogBlock(root, { maxChars = DEFAULT_CATALOG_CAP, header = '' } = {}) {
+export function renderWikiCatalogBlock(root, { maxChars = DEFAULT_CATALOG_CAP, header = '', portable = false } = {}) {
   const allPages = listWikiPages(root);
   const catalog = allPages.find((p) => p.isCatalog);
   const topicPages = allPages.filter((p) => !p.isCatalog);
@@ -479,7 +479,7 @@ export function renderWikiCatalogBlock(root, { maxChars = DEFAULT_CATALOG_CAP, h
     const raw = catalog.content.trim();
     const truncated = raw.length > cap;
     const body = truncated
-      ? `${raw.slice(0, cap)}\n…（目錄尚餘 ${raw.length - cap} 字，可用 \`xingxi_open({ title: "目錄", offset: ${cap} })\` 翻閱）`
+      ? `${raw.slice(0, cap)}\n…（目錄尚餘 ${raw.length - cap} 字${portable ? '' : '，可用 `xingxi_open({ title: "目錄", offset: ' + cap + ' })` 翻閱'}）`
       : raw;
     return `${head}\n${body}`;
   }
@@ -496,7 +496,7 @@ export function renderWikiCatalogBlock(root, { maxChars = DEFAULT_CATALOG_CAP, h
   const hiddenCount = topicPages.length - lines.length;
   const tail = hiddenCount > 0
     ? `\n…（尚有 ${hiddenCount} 頁未列，建議整理時建立 \`目錄.md\`）`
-    : '\n（尚未撰寫 `目錄.md`，請用 `xingxi_wiki_write({ title: "目錄", ... })` 補上一行式索引，每頁只寫簡介、不寫結論）';
+    : portable ? '' : '\n（尚未撰寫 `目錄.md`，請用 `xingxi_wiki_write({ title: "目錄", ... })` 補上一行式索引，每頁只寫簡介、不寫結論）';
   return `${head}\n${lines.join('\n')}${tail}`;
 }
 
